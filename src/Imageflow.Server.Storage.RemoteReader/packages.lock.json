@@ -185,7 +185,8 @@
       "imazen.common": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.Extensions.Hosting.Abstractions": "[2.2.0, )"
+          "Microsoft.Extensions.Hosting.Abstractions": "[2.2.0, )",
+          "Microsoft.Extensions.Logging.Abstractions": "[3.1.32, )"
         }
       }
     }

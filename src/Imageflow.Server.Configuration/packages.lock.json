@@ -20,9 +20,9 @@
       },
       "Tomlyn": {
         "type": "Direct",
-        "requested": "[0.16.2, )",
-        "resolved": "0.16.2",
-        "contentHash": "NVvOlecYWwhqQdE461UGHUeJ1t2DtGXU+L00LgtBTgWA16bUmMhUIRaCpSkRX5HqAeid/KlXmdH7Sul0mr6HJA=="
+        "requested": "[0.20.0, )",
+        "resolved": "0.20.0",
+        "contentHash": "Z8TmFcz6oeULVSVGDvbF1h+gnCoy/6NbWrlsQg9f2i+lzqXtUoU4+2RJIm8/s/14uSu0OqTv6JcSngTw3tlkTQ=="
       },
       "Imageflow.AllPlatforms": {
         "type": "Transitive",

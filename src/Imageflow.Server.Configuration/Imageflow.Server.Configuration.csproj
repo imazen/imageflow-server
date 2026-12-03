@@ -16,7 +16,7 @@
           <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
           <PrivateAssets>all</PrivateAssets>
         </PackageReference>
-        <PackageReference Include="Tomlyn" Version="0.16.2" />
+        <PackageReference Include="Tomlyn" Version="0.20.0" />
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\Imazen.Common\Imazen.Common.csproj" />
