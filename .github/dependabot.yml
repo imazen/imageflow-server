@@ -1,0 +1,42 @@
+version: 2
+updates:
+- package-ecosystem: github-actions
+  directory: "/"
+  schedule:
+    interval: weekly
+  open-pull-requests-limit: 2
+  groups:
+    github-actions-patch-and-minor:
+      patterns:
+      - "*"
+      update-types:
+      - patch
+      - minor
+- package-ecosystem: nuget
+  directories:
+  - "/src/Imageflow.Server"
+  - "/src/Imageflow.Server.Configuration"
+  - "/src/Imageflow.Server.DiskCache"
+  - "/src/Imageflow.Server.Host"
+  - "/src/Imageflow.Server.HybridCache"
+  - "/src/Imageflow.Server.Storage.AzureBlob"
+  - "/src/Imageflow.Server.Storage.RemoteReader"
+  - "/src/Imageflow.Server.Storage.S3"
+  - "/src/Imazen.Common"
+  - "/src/Imazen.DiskCache"
+  - "/src/Imazen.HybridCache"
+  - "/tests/Imageflow.Server.Configuration.Tests"
+  - "/tests/Imageflow.Server.Tests"
+  - "/tests/Imazen.Common.Tests"
+  - "/tests/Imazen.HybridCache.Benchmark"
+  - "/tests/Imazen.HybridCache.Tests"
+  schedule:
+    interval: weekly
+  open-pull-requests-limit: 2
+  groups:
+    nuget-patch-and-minor:
+      patterns:
+      - "*"
+      update-types:
+      - patch
+      - minor
