@@ -172,11 +172,14 @@ internal class ImageServer<TRequest, TResponse, TContext> : IImageServer<TReques
 
         logger.LogInformation("Caches: {Caches}", string.Join(",", allCaches?.Select(c => c.UniqueName).ToArray() ?? [])); //string.Format("Caches: {Caches}",
 
+        var imagingSecurity = serviceProvider.GetService<ImagingSecurityOptions>();
         var imagingOptions = new ImagingMiddlewareOptions
         {
             Logger = logger,
             BlobFactory = blobFactory,
-            WatermarkingLogic = watermarkingLogic
+            WatermarkingLogic = watermarkingLogic,
+            JobSecurityOptions = imagingSecurity?.JobSecurityOptions ?? new Imageflow.Fluent.SecurityOptions(),
+            MaxInputBytes = imagingSecurity != null ? imagingSecurity.MaxInputBytes : 256L * 1024 * 1024
         };
 
         // Use CacheCascade pipeline if ICacheEngine is registered, otherwise fall back to legacy CacheEngine

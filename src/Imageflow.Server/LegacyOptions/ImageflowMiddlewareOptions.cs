@@ -51,6 +51,12 @@ namespace Imageflow.Server
         public RequestSignatureOptions RequestSignatureOptions { get; set; } = RequestSignatureOptions.Empty;
         public SecurityOptions JobSecurityOptions { get; set; } = new();
 
+        /// <summary>
+        /// Maximum source image input size in bytes before processing is rejected with HTTP 413.
+        /// Defaults to 256 MiB. Set to <c>null</c> to disable the managed input size limit.
+        /// </summary>
+        public long? MaxInputBytes { get; set; } = 256L * 1024 * 1024;
+
         internal List<string>? ExtraMediaFileExtensions;
 
         internal List<Action<RoutingBuilder>>? RoutingConfigurationActions;
@@ -221,6 +227,16 @@ namespace Imageflow.Server
         public ImageflowMiddlewareOptions SetJobSecurityOptions(SecurityOptions securityOptions)
         {
             JobSecurityOptions = securityOptions;
+            return this;
+        }
+
+        public ImageflowMiddlewareOptions SetMaxInputBytes(long? maxInputBytes)
+        {
+            if (maxInputBytes.HasValue && maxInputBytes.Value <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(maxInputBytes), "MaxInputBytes must be positive or null.");
+            }
+            MaxInputBytes = maxInputBytes;
             return this;
         }
         

@@ -93,6 +93,11 @@ internal class MiddlewareOptionsServerBuilder(
                 list = args.AppliedWatermarks.Select(WatermarkWithPath.FromIWatermark).ToList();
                 return list;
             });
+        services.AddSingleton(new Imazen.Routing.Promises.Pipelines.ImagingSecurityOptions
+        {
+            JobSecurityOptions = options.JobSecurityOptions,
+            MaxInputBytes = options.MaxInputBytes
+        });
         services.AddSingleton(watermarkingLogicOptions);
         services.AddSingleton<IRoutingEngine, LegacyRoutingEngine>();
         // if there's no UriRoutingOptions or monitor, create one.

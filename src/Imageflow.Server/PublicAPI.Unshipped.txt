@@ -1,2 +1,5 @@
+Imageflow.Server.ImageflowMiddlewareOptions.MaxInputBytes.get -> long?
+Imageflow.Server.ImageflowMiddlewareOptions.MaxInputBytes.set -> void
+Imageflow.Server.ImageflowMiddlewareOptions.SetMaxInputBytes(long? maxInputBytes) -> Imageflow.Server.ImageflowMiddlewareOptions!
 Imageflow.Server.PathMapping.StringComparison.get -> System.StringComparison
 Imageflow.Server.PathMapping.StringToCompare.get -> string!

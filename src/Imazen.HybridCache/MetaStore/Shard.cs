@@ -107,10 +107,10 @@ namespace Imazen.HybridCache.MetaStore
             var results = (await GetLoadedDict()).Values
                 .Where(r => r.CreatedAt < maxCreatedDate && r.LastDeletionAttempt < maxLastDeletionAttemptTime &&
                             !r.Flags.HasFlag(CacheEntryFlags.DoNotEvict))
-                .OrderBy(r => (byte)r.Flags)
-                .Select(r => new Tuple<CacheDatabaseRecord, ushort>(r, getUsageCount(r.AccessCountKey)))
-                .OrderBy(t => t.Item2)
-                .Select(t => (ICacheDatabaseRecord) t.Item1)
+                .Select(r => (Record: r, Usage: getUsageCount(r.AccessCountKey)))
+                .OrderBy(t => t.Usage)
+                .ThenBy(t => (byte)t.Record.Flags)
+                .Select(t => (ICacheDatabaseRecord)t.Record)
                 .Take(count).ToArray();
             //logger?.LogInformation("Found {DeletionCandidates} deletion candidates in shard {ShardId} of MetaStore", results.Length, shardId);
             return results;

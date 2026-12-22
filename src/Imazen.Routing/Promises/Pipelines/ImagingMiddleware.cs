@@ -29,6 +29,17 @@ namespace Imazen.Routing.Promises.Pipelines;
 //     LicenseError = true;
 // }
 
+public sealed class ImagingSecurityOptions
+{
+    public SecurityOptions? JobSecurityOptions { get; set; }
+
+    /// <summary>
+    /// Maximum source image input size in bytes before processing is rejected with HTTP 413.
+    /// Defaults to 256 MiB. Set to <c>null</c> to disable the managed input size limit.
+    /// </summary>
+    public long? MaxInputBytes { get; set; } = 256L * 1024 * 1024;
+}
+
 public record ImagingMiddlewareOptions
 {
     public required IReLogger Logger { get; init; }
@@ -39,6 +50,12 @@ public record ImagingMiddlewareOptions
     
     
     internal SecurityOptions JobSecurityOptions { get; init; } = new SecurityOptions();
+
+    /// <summary>
+    /// Maximum source image input size in bytes before processing is rejected with HTTP 413.
+    /// Defaults to 256 MiB. Set to <c>null</c> to disable the managed input size limit.
+    /// </summary>
+    public long? MaxInputBytes { get; init; } = 256L * 1024 * 1024;
     
     
     // Concurrency limits
@@ -97,6 +114,10 @@ public record ImagingMiddleware(IBlobPromisePipeline? Next, ImagingMiddlewareOpt
             return CodeResult<ICacheableBlobPromise>.Ok(wrappedPromise);
         }
         var finalCommandString = commandDict == null ? "" : QueryHelpers.AddQueryString("", commandDict);
+        if (!RiapiInputValidator.TryValidateCommandQuery(commandDict, finalCommandString, out var validationError))
+        {
+            return CodeResult<ICacheableBlobPromise>.Err((400, validationError ?? "Invalid image command string."));
+        }
         return CodeResult<ICacheableBlobPromise>.Ok(
             new ImagingPromise(Options,wrappedPromise, router, promisePipeline, appliedWatermarks, finalCommandString, outerRequest));
     }
@@ -186,14 +207,7 @@ internal record ImagingPromise : ICacheableBlobPromise
             List<CodeResult<IConsumableMemoryBlob>> dependencyResults = new List<CodeResult<IConsumableMemoryBlob>>(Dependencies.Count);
             if (Dependencies.Count == 1)
             {
-                var fetch1 = await (await Dependencies[0]
-                    .TryGetBlobAsync(Dependencies[0].FinalRequest, router, pipeline, cancellationToken))
-                    .MapOkAsync(async wrapper =>
-                    {
-                        var mem = await wrapper.GetConsumableMemoryPromise().IntoConsumableMemoryBlob();
-                        wrapper.Dispose();
-                        return mem;
-                    })
+                var fetch1 = await FetchBoundedBlobAsync(Dependencies[0], router, pipeline, cancellationToken)
                     .ConfigureAwait(false);
                 dependencyResults.Add(fetch1);
                 if (fetch1.TryUnwrap(out var unwrapped))
@@ -210,16 +224,7 @@ internal record ImagingPromise : ICacheableBlobPromise
                     var dep = Dependencies[i];
                     // TODO: fix
                     fetchTasks[i] = Task.Run(async () =>
-                    {
-                        var result = await dep.TryGetBlobAsync(dep.FinalRequest, router, pipeline, cancellationToken);
-                        var finalResult = await result.MapOkAsync(async wrapper =>
-                        {
-                            var mem = await wrapper.GetConsumableMemoryPromise().IntoConsumableMemoryBlob();
-                            wrapper.Dispose();
-                            return mem;
-                        });
-                        return finalResult;
-                    });
+                        await FetchBoundedBlobAsync(dep, router, pipeline, cancellationToken).ConfigureAwait(false));
                 }
 
                 try
@@ -327,6 +332,48 @@ internal record ImagingPromise : ICacheableBlobPromise
             }
         }
 
+    }
+
+    private async ValueTask<CodeResult<IConsumableMemoryBlob>> FetchBoundedBlobAsync(
+        ICacheableBlobPromise dep,
+        IBlobRequestRouter router,
+        IBlobPromisePipeline pipeline,
+        CancellationToken cancellationToken)
+    {
+        var wrapperResult = await dep
+            .TryGetBlobAsync(dep.FinalRequest, router, pipeline, cancellationToken)
+            .ConfigureAwait(false);
+        if (!wrapperResult.TryUnwrap(out var wrapper))
+        {
+            return CodeResult<IConsumableMemoryBlob>.Err(wrapperResult.UnwrapError());
+        }
+
+        var maxInputBytes = Options.MaxInputBytes;
+        if (maxInputBytes.HasValue && wrapper.Attributes.EstimatedBlobByteCount > maxInputBytes.Value)
+        {
+            wrapper.Dispose();
+            return CodeResult<IConsumableMemoryBlob>.Err((413,
+                $"Source image exceeds maximum allowed size of {maxInputBytes.Value} bytes."));
+        }
+
+        IConsumableMemoryBlob mem;
+        try
+        {
+            mem = await wrapper.GetConsumableMemoryPromise().IntoConsumableMemoryBlob().ConfigureAwait(false);
+        }
+        finally
+        {
+            wrapper.Dispose();
+        }
+
+        if (maxInputBytes.HasValue && mem.BorrowMemory.Length > maxInputBytes.Value)
+        {
+            mem.Dispose();
+            return CodeResult<IConsumableMemoryBlob>.Err((413,
+                $"Source image exceeds maximum allowed size of {maxInputBytes.Value} bytes."));
+        }
+
+        return CodeResult<IConsumableMemoryBlob>.Ok(mem);
     }
 
     private IList<WatermarkWithPath>? AppliedWatermarks { get; init; }

@@ -97,5 +97,99 @@ namespace Imazen.HybridCache.Tests
             }
 
         }
+
+        [Fact]
+        public async Task GetDeletionCandidates_SortsLeastUsedFirstThenByFlags()
+        {
+            var cancellationToken = CancellationToken.None;
+            var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}");
+            Directory.CreateDirectory(path);
+            var cacheOptions = new HybridCacheAdvancedOptions("HybridCacheEvict", path)
+            {
+                AsyncCacheOptions = new AsyncCacheOptions { UniqueName = "HybridCacheEvict" }
+            };
+            var metaStore = new MetaStore.MetaStore(new MetaStoreOptions(path) { Shards = 1 }, cacheOptions, logger);
+            try
+            {
+                await metaStore.StartAsync(cancellationToken);
+
+                var created = DateTime.UtcNow.AddMinutes(-10);
+                var usageCounts = new Dictionary<int, ushort>
+                {
+                    [1] = 50, // hot
+                    [2] = 1,  // cold, Generated
+                    [3] = 1,  // cold, Proxied (lower flag value -> evict before Generated on tie)
+                    [4] = 0,  // never used, DoNotEvict (must be excluded)
+                };
+
+                await metaStore.CreateRecordIfSpace(0, new CacheDatabaseRecord
+                {
+                    RelativePath = "hot.jpg",
+                    ContentType = "image/jpeg",
+                    CreatedAt = created,
+                    EstDiskSize = 4096,
+                    LastDeletionAttempt = DateTime.MinValue,
+                    AccessCountKey = 1,
+                    Flags = CacheEntryFlags.Proxied,
+                    Tags = null,
+                }, 10_000_000);
+
+                await metaStore.CreateRecordIfSpace(0, new CacheDatabaseRecord
+                {
+                    RelativePath = "cold-generated.jpg",
+                    ContentType = "image/jpeg",
+                    CreatedAt = created,
+                    EstDiskSize = 4096,
+                    LastDeletionAttempt = DateTime.MinValue,
+                    AccessCountKey = 2,
+                    Flags = CacheEntryFlags.Generated,
+                    Tags = null,
+                }, 10_000_000);
+
+                await metaStore.CreateRecordIfSpace(0, new CacheDatabaseRecord
+                {
+                    RelativePath = "cold-proxied.jpg",
+                    ContentType = "image/jpeg",
+                    CreatedAt = created,
+                    EstDiskSize = 4096,
+                    LastDeletionAttempt = DateTime.MinValue,
+                    AccessCountKey = 3,
+                    Flags = CacheEntryFlags.Proxied,
+                    Tags = null,
+                }, 10_000_000);
+
+                await metaStore.CreateRecordIfSpace(0, new CacheDatabaseRecord
+                {
+                    RelativePath = "pinned.jpg",
+                    ContentType = "image/jpeg",
+                    CreatedAt = created,
+                    EstDiskSize = 4096,
+                    LastDeletionAttempt = DateTime.MinValue,
+                    AccessCountKey = 4,
+                    Flags = CacheEntryFlags.DoNotEvict,
+                    Tags = null,
+                }, 10_000_000);
+
+                var candidates = (await metaStore.GetDeletionCandidates(
+                    0,
+                    DateTime.UtcNow,
+                    DateTime.UtcNow,
+                    10,
+                    k => usageCounts[k])).Select(r => r.RelativePath).ToArray();
+
+                Assert.Equal(new[] { "cold-proxied.jpg", "cold-generated.jpg", "hot.jpg" }, candidates);
+            }
+            finally
+            {
+                try
+                {
+                    await metaStore.StopAsync(cancellationToken);
+                }
+                finally
+                {
+                    Directory.Delete(path, true);
+                }
+            }
+        }
     }
 }
