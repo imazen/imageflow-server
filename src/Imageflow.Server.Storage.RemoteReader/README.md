@@ -4,16 +4,27 @@
 
 ## Basic Configuration
 ```c#
-services.AddHttpClient(); // This is the minimum; you might want to set a user agent, redirect policy, retry policy, et.
+services.AddHttpClient();
 
 var remoteReaderServiceOptions = new RemoteReaderServiceOptions
 {
-    SigningKey = "ChangeMe"
+    SigningKey = "ChangeMe",
+    RedirectPolicy = new RemoteRedirectPolicy
+    {
+        MaxRedirects = 5,
+        RequireHttps = true,
+        BlockPrivateNetworks = true,
+        AllowSameHostRedirects = true,
+        // Optionally allow redirects to specific CDN domains:
+        // AllowedRedirectDomains = { "cdn.example.com", "*.s3.amazonaws.com" }
+    }
 }
 .AddPrefix("/remote/");
 
 services.AddImageflowRemoteReaderService(remoteReaderServiceOptions);
 ```
+
+When using the default `HttpClientSelector`, `AddImageflowRemoteReaderService` automatically registers a dedicated `HttpClient` with `AllowAutoRedirect = false` (and `SocketsHttpHandler.ConnectCallback` on .NET 5+ when `BlockPrivateNetworks = true`).
 
 ## Usage
 
@@ -76,32 +87,33 @@ services.AddImageflowRemoteReaderService(remoteReaderServiceOptions);
 
 
 ## Add a Retry Policy for Transient Errors 
-Adding the `Microsoft.Extensions.Http.Polly` nuget package to your project will make available the Polly ClientBuilderExtensions.
+Adding the `Microsoft.Extensions.Http.Polly` nuget package to your project will make available the Polly ClientBuilderExtensions. Always chain `.ConfigureImageflowRemoteReaderPolicy(remoteReaderServiceOptions.RedirectPolicy)` on custom named clients so `AllowAutoRedirect` stays disabled and every redirect hop is validated:
 
 ```C#
-services.AddHttpClient(nameof(RemoteReaderService))
-    .AddTransientHttpErrorPolicy(builder => builder.RetryAsync());
-
 var remoteReaderServiceOptions = new RemoteReaderServiceOptions
 {
     SigningKey = "ChangeMe",
-    HttpClientSelector = _ => nameof(RemoteReaderService)
+    HttpClientSelector = _ => nameof(RemoteReaderService),
+    RedirectPolicy = new RemoteRedirectPolicy
+    {
+        MaxRedirects = 5,
+        RequireHttps = true,
+        BlockPrivateNetworks = true
+    }
 }
 .AddPrefix("/remote/");
+
+services.AddHttpClient(nameof(RemoteReaderService))
+    .ConfigureImageflowRemoteReaderPolicy(remoteReaderServiceOptions.RedirectPolicy)
+    .AddTransientHttpErrorPolicy(builder => builder.RetryAsync());
 
 services.AddImageflowRemoteReaderService(remoteReaderServiceOptions);
 ```
 
 ## Host-Specific Configuration
-The `HttpClientSelector` accepts a uri and is expected to retun the name of a configured http client. This simple example shows how you could add an `authorization` header for a specific remote host.
+The `HttpClientSelector` accepts a uri and is expected to return the name of a configured http client (invoked on the initial URL and on every validated redirect hop). This example shows how to add an `authorization` header for a specific remote host while preserving redirect and private-network protection:
 
 ```C#
-services.AddHttpClient("TrickyHttpClient", config =>
-{
-    config.DefaultRequestHeaders.Add("user-agent", "Tricky Client");
-    config.DefaultRequestHeaders.Add("authorization", "secret");
-});
-
 var remoteReaderServiceOptions = new RemoteReaderServiceOptions
 {
     SigningKey = "ChangeMe",
@@ -112,37 +124,57 @@ var remoteReaderServiceOptions = new RemoteReaderServiceOptions
             "tricky.endpoint.local" => "TrickyHttpClient",
             _ => nameof(RemoteReaderService)
         };
+    },
+    RedirectPolicy = new RemoteRedirectPolicy
+    {
+        MaxRedirects = 5,
+        RequireHttps = true,
+        BlockPrivateNetworks = true
     }
 }
 .AddPrefix("/remote/");
-services.AddImageflowRemoteReaderService(remoteReaderServiceOptions);
 
-``` 
+services.AddHttpClient(nameof(RemoteReaderService))
+    .ConfigureImageflowRemoteReaderPolicy(remoteReaderServiceOptions.RedirectPolicy);
+
+services.AddHttpClient("TrickyHttpClient", config =>
+{
+    config.DefaultRequestHeaders.Add("user-agent", "Tricky Client");
+    config.DefaultRequestHeaders.Add("authorization", "secret");
+})
+.ConfigureImageflowRemoteReaderPolicy(remoteReaderServiceOptions.RedirectPolicy);
+
+services.AddImageflowRemoteReaderService(remoteReaderServiceOptions);
+```
 
 ## Add User Agent (required by some HTTP servers)
 
 This is usually a good thing to do, since some HTTP servers won't respond unless you set a User Agent.
 
-To configure the client to send custom request headers, we need to use an overload of `AddHttpClient()` that returns an `IHttpClientBuilder`.
-This can be combined with `ConfigurePrimaryHttpMessageHandler` and other methods that chain from the AddHttpClient return value.
-```
-services.AddHttpClient("ImageFlow-DotNet-Server", config =>
-{
-    config.DefaultRequestHeaders.Add("user-agent", "ImageFlow-DotNet-Server");
-}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-{
-    AllowAutoRedirect = true,
-    MaxAutomaticRedirections = 10
-});
-```
-To use the "named" client we configured above, configure a simple selector that returns its name.
-```
+Chain `.ConfigureImageflowRemoteReaderPolicy(remoteReaderServiceOptions.RedirectPolicy)` instead of enabling `AllowAutoRedirect = true` on `HttpClientHandler`, so redirects are controlled and validated at every hop:
+
+```c#
 var remoteReaderServiceOptions = new RemoteReaderServiceOptions
 {
     SigningKey = "ChangeMe",
-    HttpClientSelector = _ => "ImageFlow-DotNet-Server"
+    HttpClientSelector = _ => "ImageFlow-DotNet-Server",
+    RedirectPolicy = new RemoteRedirectPolicy
+    {
+        MaxRedirects = 5,
+        RequireHttps = true,
+        BlockPrivateNetworks = true,
+        AllowSameHostRedirects = true
+    }
 }
 .AddPrefix("/remote/");
+
+services.AddHttpClient("ImageFlow-DotNet-Server", config =>
+{
+    config.DefaultRequestHeaders.Add("user-agent", "ImageFlow-DotNet-Server");
+})
+.ConfigureImageflowRemoteReaderPolicy(remoteReaderServiceOptions.RedirectPolicy);
+
+services.AddImageflowRemoteReaderService(remoteReaderServiceOptions);
 ```
 
 You can also impersonate a browser or specify browser compatibility, such as by using 
