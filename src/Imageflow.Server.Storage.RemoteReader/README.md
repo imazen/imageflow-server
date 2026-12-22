@@ -40,28 +40,37 @@ app.UseImageflow(new ImageflowMiddlewareOptions()
 ```
 
 
-## Configuring request settings, Limiting Redirects, & More
+## Configuring Redirects, Allow/Deny Rules, & Private Network Blocking
 
-You can configure the [HttpClientHandler](https://docs.microsoft.com/en-us/dotnet/api/system.net.http.httpclienthandler?view=net-5.0) directly using ConfigurePrimaryHttpMessageHandler().
+`RemoteReaderService` and `DomainProxyService` follow HTTP redirects (`300` with `Location`, `301`, `302`, `303`, `307`, `308`) manually and validate **every redirect hop** against `RedirectPolicy` (`RemoteRedirectPolicy`):
 
-NOTE: This is a lambda that generates a new instance each time (note the `() => new ...`)
+* **`MaxRedirects`** (default `5`; set to `0` to disable redirects)
+* **`AllowAllSignedRedirects`** (default `false`): signing an initial URL does **not** implicitly allow redirects to arbitrary hosts unless opted in or permitted via `AllowedDomains` / `AllowedRedirectDomains` / `AllowSameHostRedirects` / `AuthorizeRequest`.
+* **`AllowSameHostRedirects`** (default `false` for `RemoteReaderService`, `true` for `DomainProxyService`)
+* **`RequireHttps`** (default `false` for `RemoteReaderService`, `true` for `DomainProxyService`): blocks `http://` and `https://` → `http://` downgrades.
+* **`BlockPrivateNetworks`** (default `false`): on .NET 8+, enforces RFC 6890 IPv4/IPv6 private/reserved blocking inside `SocketsHttpHandler.ConnectCallback` (immune to DNS rebinding) as well as pre-connect checks.
+* **`AllowedDomains` / `AllowedRedirectDomains` / `BlockedDomains` / `BlockedRedirectDomains`** and **`AllowedRegexes` / `AllowedRedirectRegexes` / `BlockedRegexes` / `BlockedRedirectRegexes`** (200ms timeout, fail-closed).
 
-NOTE: The `RemoteReaderServiceOptions.RedirectLimit` has been removed in favour of configuring the `HttpClientHandler` directly. 
+When using a custom named `HttpClient`, call `.ConfigureImageflowRemoteReaderPolicy(options.RedirectPolicy)` so `AllowAutoRedirect = false` and `SocketsHttpHandler.ConnectCallback` are configured on the primary handler:
 
 ```C#
-services.AddHttpClient(nameof(RemoteReaderService))
-.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-    {
-        AllowAutoRedirect = true,
-        MaxAutomaticRedirections = 10
-    });
-
 var remoteReaderServiceOptions = new RemoteReaderServiceOptions
 {
     SigningKey = "ChangeMe",
-    HttpClientSelector = _ => nameof(RemoteReaderService)
+    HttpClientSelector = _ => nameof(RemoteReaderService),
+    RedirectPolicy = new RemoteRedirectPolicy
+    {
+        MaxRedirects = 5,
+        RequireHttps = true,
+        BlockPrivateNetworks = true,
+        AllowSameHostRedirects = true,
+        AllowedRedirectDomains = { "cdn.example.com", "*.s3.amazonaws.com" }
+    }
 }
 .AddPrefix("/remote/");
+
+services.AddHttpClient(nameof(RemoteReaderService))
+    .ConfigureImageflowRemoteReaderPolicy(remoteReaderServiceOptions.RedirectPolicy);
 
 services.AddImageflowRemoteReaderService(remoteReaderServiceOptions);
 ```

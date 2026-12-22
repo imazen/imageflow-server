@@ -14,6 +14,15 @@ namespace Imageflow.Server.Storage.RemoteReader
             , RemoteReaderServiceOptions options
             )
         {
+            var policy = options.RedirectPolicy ?? new RemoteRedirectPolicy();
+            if (options.HttpClientSelector == null ||
+                ReferenceEquals(options.HttpClientSelector, RemoteReaderServiceOptions.DefaultHttpClientSelector))
+            {
+                options.UseRegisteredSafeDefaultClient = true;
+                services.AddHttpClient(RemoteHttpFetcher.DefaultSafeClientName)
+                    .ConfigureImageflowRemoteReaderPolicy(policy);
+            }
+
             services.AddSingleton(options);
 
             services.AddSingleton<IBlobWrapperProvider, RemoteReaderService>();
@@ -25,6 +34,16 @@ namespace Imageflow.Server.Storage.RemoteReader
             , DomainProxyServiceOptions options
             )
         {
+            var policy = options.RedirectPolicy ?? new RemoteRedirectPolicy
+            {
+                MaxRedirects = 5,
+                RequireHttps = true,
+                AllowSameHostRedirects = true
+            };
+            options.UseRegisteredSafeDefaultClient = true;
+            services.AddHttpClient(RemoteHttpFetcher.DefaultDomainProxySafeClientName)
+                .ConfigureImageflowRemoteReaderPolicy(policy);
+
             services.AddImageflowReLogStoreAndReLoggerFactoryIfMissing();
             services.AddSingleton<IBlobWrapperProvider>((container) =>
             {
@@ -34,6 +53,19 @@ namespace Imageflow.Server.Storage.RemoteReader
             });
 
             return services;
+        }
+
+        /// <summary>
+        /// Configures the named HttpClient's primary handler with AllowAutoRedirect = false and
+        /// (on .NET 5+) a SocketsHttpHandler.ConnectCallback enforcing <see cref="RemoteRedirectPolicy.BlockPrivateNetworks"/>.
+        /// </summary>
+        public static IHttpClientBuilder ConfigureImageflowRemoteReaderPolicy(
+            this IHttpClientBuilder builder,
+            RemoteRedirectPolicy policy)
+        {
+            if (builder == null) throw new ArgumentNullException(nameof(builder));
+            if (policy == null) throw new ArgumentNullException(nameof(policy));
+            return builder.ConfigurePrimaryHttpMessageHandler(() => RemoteHttpFetcher.CreatePrimaryHandler(policy));
         }
     }
 }

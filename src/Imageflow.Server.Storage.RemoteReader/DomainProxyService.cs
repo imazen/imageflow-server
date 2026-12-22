@@ -15,6 +15,7 @@ namespace Imageflow.Server.Storage.RemoteReader
         private readonly IHttpClientFactory httpFactory;
         private readonly DomainProxyServiceOptions _options;
         private readonly IReLogger logger;
+        private readonly RemoteRedirectPolicy _redirectPolicy;
 
         private readonly List<DomainProxyPrefix> _mappings = new List<DomainProxyPrefix>();
 
@@ -26,15 +27,21 @@ namespace Imageflow.Server.Storage.RemoteReader
             _options = options;
             this.httpFactory = httpFactory;
             this.logger = loggerFactory.CreateReLogger("DomainProxyService");
+            _redirectPolicy = options.RedirectPolicy ?? new RemoteRedirectPolicy
+            {
+                MaxRedirects = 5,
+                RequireHttps = true,
+                AllowSameHostRedirects = true
+            };
             _mappings = options.Prefixes.ToList();
             _mappings.Sort((a, b) => b.Prefix.Length.CompareTo(a.Prefix.Length));
 
             foreach (var mapping in _mappings)
             {
-                // Ensure the uri is valid and starts with https. 
-                if (!mapping.RemoteUriBase.StartsWith("https://"))
+                if (!Uri.TryCreate(mapping.RemoteUriBase, UriKind.Absolute, out var baseUri) || !_redirectPolicy.IsAllowedScheme(baseUri))
                 {
-                    throw new ArgumentException($"RemoteUriBase must start with https://. Found: {mapping.RemoteUriBase}");
+                    var expected = _redirectPolicy.RequireHttps ? "https://" : "http:// or https://";
+                    throw new ArgumentException($"RemoteUriBase must be an absolute {expected} URI. Found: {mapping.RemoteUriBase}");
                 }
                 mapping.Zone = new LatencyTrackingZone($"remote:{mapping.RemoteUriBase}", 1000, true);
             }
@@ -60,12 +67,14 @@ namespace Imageflow.Server.Storage.RemoteReader
 
         private DomainProxyPrefix? GetPrefix(string virtualPath)
         {
-            return _options.Prefixes.FirstOrDefault(p => virtualPath.StartsWith(p.Prefix));
+            return _mappings.FirstOrDefault(p => virtualPath.StartsWith(
+                p.Prefix,
+                p.IgnorePrefixCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
         }
 
         public IEnumerable<string> GetPrefixes()
         {
-            return _options.Prefixes.Select(p => p.Prefix);
+            return _mappings.Select(p => p.Prefix);
         }
 
         public bool SupportsPath(string virtualPath)
@@ -78,15 +87,36 @@ namespace Imageflow.Server.Storage.RemoteReader
             var prefix = GetPrefix(virtualPath);
             if (prefix == null) return CodeResult<IBlobWrapper>.Err(HttpStatus.NotFound.WithMessage($"No prefix found for {virtualPath}"));
 
-            var url = $"{prefix.RemoteUriBase}/{virtualPath.Substring(prefix.Prefix.Length)}";
+            var baseStr = prefix.RemoteUriBase.TrimEnd('/') + "/";
+            var relPath = virtualPath.Substring(prefix.Prefix.Length);
+            if (relPath.StartsWith("/", StringComparison.Ordinal) ||
+                relPath.StartsWith("\\", StringComparison.Ordinal) ||
+                !Uri.TryCreate(baseStr, UriKind.Absolute, out var baseUri) ||
+                !Uri.TryCreate(baseUri, relPath, out var targetUri) ||
+                !targetUri.IsAbsoluteUri ||
+                !targetUri.Host.Equals(baseUri.Host, StringComparison.OrdinalIgnoreCase) ||
+                !targetUri.Scheme.Equals(baseUri.Scheme, StringComparison.OrdinalIgnoreCase) ||
+                targetUri.Port != baseUri.Port)
+            {
+                logger?.LogWarning("DomainProxy rejected invalid or host-escaping path {VirtualPath} for base {RemoteUriBase}", virtualPath, prefix.RemoteUriBase);
+                return CodeResult<IBlobWrapper>.Err(HttpStatus.Forbidden.WithMessage($"DomainProxy path \"{virtualPath}\" is not permitted."));
+            }
 
-            // Per the docs, we do not need to dispose HttpClient instances. HttpFactories track backing resources and handle
-            // everything. https://source.dot.net/#Microsoft.Extensions.Http/IHttpClientFactory.cs,4f4eda17fc4cd91b
-            var client = httpFactory.CreateClient(prefix.HttpClientName ?? "default");
+            var url = targetUri.AbsoluteUri;
+            var defaultClientName = _options.UseRegisteredSafeDefaultClient
+                ? RemoteHttpFetcher.DefaultDomainProxySafeClientName
+                : (_options.DefaultHttpClientName ?? "default");
+            var clientName = prefix.HttpClientName ?? defaultClientName;
+
             HttpResponseMessage? resp = null;
             try
             {
-                resp = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+                resp = await RemoteHttpFetcher.SendWithRedirectsAsync(
+                    targetUri,
+                    isSignedRequest: false,
+                    _redirectPolicy,
+                    _ => httpFactory.CreateClient(clientName),
+                    msg => logger?.LogWarning("{Message}", msg)).ConfigureAwait(false);
 
                 if (!resp.IsSuccessStatusCode)
                 {
@@ -106,7 +136,7 @@ namespace Imageflow.Server.Storage.RemoteReader
 
                 var stream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false);
 
-                var result = CodeResult<IBlobWrapper>.Ok(new BlobWrapper(prefix.Zone,
+                var result = CodeResult<IBlobWrapper>.Ok(new BlobWrapper(prefix.Zone ?? _defaultZone,
                     new StreamBlob(attrs, stream, logger?.WithReScopeData("virtualPath", virtualPath), resp)));
                 resp = null; // Ownership transferred to StreamBlob
                 return result;
@@ -114,6 +144,16 @@ namespace Imageflow.Server.Storage.RemoteReader
             catch (BlobMissingException)
             {
                 throw;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                logger?.LogWarning(ex, "DomainProxy blocked request or redirect for {Url} ({VirtualPath})", url, virtualPath);
+                return CodeResult<IBlobWrapper>.Err(HttpStatus.Forbidden.WithMessage(ex.Message));
+            }
+            catch (HttpRequestException ex) when (ex.InnerException is UnauthorizedAccessException uex)
+            {
+                logger?.LogWarning(uex, "DomainProxy blocked request or redirect for {Url} ({VirtualPath})", url, virtualPath);
+                return CodeResult<IBlobWrapper>.Err(HttpStatus.Forbidden.WithMessage(uex.Message));
             }
             catch (Exception ex)
             {

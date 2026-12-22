@@ -24,6 +24,7 @@ namespace Imageflow.Server.Storage.RemoteReader
         private readonly IReLogger logger;
         private readonly IReLoggerFactory loggerFactory;
         private readonly Func<Uri, string> httpClientSelector;
+        private readonly RemoteRedirectPolicy redirectPolicy;
 
         public RemoteReaderService(RemoteReaderServiceOptions options
             , IReLoggerFactory loggerFactory
@@ -34,7 +35,16 @@ namespace Imageflow.Server.Storage.RemoteReader
             this.loggerFactory = loggerFactory;
             this.logger = loggerFactory.CreateReLogger("RemoteReader");
             this.httpFactory = httpFactory;
-            httpClientSelector = options.HttpClientSelector ?? (_ => "");
+            this.redirectPolicy = options.RedirectPolicy ?? new RemoteRedirectPolicy();
+            if (options.UseRegisteredSafeDefaultClient &&
+                (options.HttpClientSelector == null || ReferenceEquals(options.HttpClientSelector, RemoteReaderServiceOptions.DefaultHttpClientSelector)))
+            {
+                httpClientSelector = _ => RemoteHttpFetcher.DefaultSafeClientName;
+            }
+            else
+            {
+                httpClientSelector = options.HttpClientSelector ?? (_ => "");
+            }
 
             prefixes.AddRange(this.options.Prefixes);
             prefixes.Sort((a, b) => b.Length.CompareTo(a.Length));
@@ -123,14 +133,15 @@ namespace Imageflow.Server.Storage.RemoteReader
                 throw new BlobMissingException($"RemoteReader blob \"{virtualPath}\" not found. Invalid Uri: {url}");
             }
 
-            var httpClientName = httpClientSelector(uri);
-            // Per the docs, we do not need to dispose HttpClient instances. HttpFactories track backing resources and handle
-            // everything. https://source.dot.net/#Microsoft.Extensions.Http/IHttpClientFactory.cs,4f4eda17fc4cd91b
-            var client = httpFactory.CreateClient(httpClientName);
             HttpResponseMessage? resp = null;
             try
             {
-                resp = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+                resp = await RemoteHttpFetcher.SendWithRedirectsAsync(
+                    uri,
+                    isSignedRequest: true,
+                    redirectPolicy,
+                    targetUri => httpFactory.CreateClient(httpClientSelector(targetUri)),
+                    msg => logger?.LogWarning("{Message}", msg)).ConfigureAwait(false);
 
                 if (!resp.IsSuccessStatusCode)
                 {
