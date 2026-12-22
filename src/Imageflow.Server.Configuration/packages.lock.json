@@ -10,12 +10,13 @@
       },
       "Microsoft.SourceLink.GitHub": {
         "type": "Direct",
-        "requested": "[1.1.1, )",
-        "resolved": "1.1.1",
-        "contentHash": "IaJGnOv/M7UQjRJks7B6p7pbPnOwisYGOIzqCz5ilGFTApZ3ktOR+6zJ12ZRPInulBmdAf1SrGdDG2MU8g6XTw==",
+        "requested": "[10.0.401, )",
+        "resolved": "10.0.401",
+        "contentHash": "LGmlwgP1Cx37JEWzyjS0o1/+xs/s/e3E2TBSuogI5ePA/9L0pfIfeYX0k5in7Bfcw8Nn2y2sG9jXxydTjiR2Fg==",
         "dependencies": {
-          "Microsoft.Build.Tasks.Git": "1.1.1",
-          "Microsoft.SourceLink.Common": "1.1.1"
+          "Microsoft.Build.Tasks.Git": "10.0.401",
+          "Microsoft.SourceLink.Common": "10.0.401",
+          "System.IO.Hashing": "10.0.12"
         }
       },
       "Tomlyn": {
@@ -26,11 +27,11 @@
       },
       "Imageflow.AllPlatforms": {
         "type": "Transitive",
-        "resolved": "0.15.1",
-        "contentHash": "Oiaeaz+0ZJip+n+0LD05boBiHKHBWVO79Wnitms3GYzjm9kxYqcSnPtQ9QRdUrwlP39dq8vurYtL4dAZaRmliQ==",
+        "resolved": "0.15.2",
+        "contentHash": "L+5mFhUqtOGkPsp3VbDA4Jrd2YvWLzc20L9wzIB3tIvKswVNZzpp3Jo9GOm82n0sZ8rwKTsDlYlKO6RHvW5n8w==",
         "dependencies": {
           "Imageflow.NativeRuntime.All": "2.3.1-rc01",
-          "Imageflow.Net": "0.15.1"
+          "Imageflow.Net": "0.15.2"
         }
       },
       "Imageflow.NativeRuntime.All": {
@@ -84,16 +85,19 @@
       },
       "Imageflow.Net": {
         "type": "Transitive",
-        "resolved": "0.15.1",
-        "contentHash": "A+gdXZ4gxl++sjGEQIEh1r4CiRMBM5KD2Y0/993weNSPbfkUu+jrP4nGZ/nAOvjM/eRXFYP/gNnazaxDA2QeeQ==",
+        "resolved": "0.15.2",
+        "contentHash": "9MyOfrgMOrC/r0+P0DF24MFanVpVprXewJBl7HIebV0/nc29Ewu/3B28PuHNcp1GV9bPk21N8EHElauWvjELNw==",
         "dependencies": {
           "Microsoft.IO.RecyclableMemoryStream": "[3.0.1, 4.0.0)"
         }
       },
       "Microsoft.Build.Tasks.Git": {
         "type": "Transitive",
-        "resolved": "1.1.1",
-        "contentHash": "AT3HlgTjsqHnWpBHSNeR0KxbLZD7bztlZVj7I8vgeYG9SYqbeFGh0TM/KVtC6fg53nrWHl3VfZFvb5BiQFcY6Q=="
+        "resolved": "10.0.401",
+        "contentHash": "ZYctNuT10V9IYyCFydy63DXx0ggZQuynuzQOdLvW62dPgzjIz7f0ISEP75RGiq1jFQh8p6TmGSqxeQZQ87LCig==",
+        "dependencies": {
+          "System.IO.Hashing": "10.0.12"
+        }
       },
       "Microsoft.Extensions.Configuration.Abstractions": {
         "type": "Transitive",
@@ -148,8 +152,13 @@
       },
       "Microsoft.SourceLink.Common": {
         "type": "Transitive",
-        "resolved": "1.1.1",
-        "contentHash": "WMcGpWKrmJmzrNeuaEb23bEMnbtR/vLmvZtkAP5qWu7vQsY59GqfRJd65sFpBszbd2k/bQ8cs8eWawQKAabkVg=="
+        "resolved": "10.0.401",
+        "contentHash": "u3rLxIwi/9MqDFaWGE/QQgLR1NBEzLOW2lv5+9OrZPDBYIAmFdYSWCWrR1ufpXWOqFn+x02TgKropl/oDuHmgA=="
+      },
+      "System.IO.Hashing": {
+        "type": "Transitive",
+        "resolved": "10.0.12",
+        "contentHash": "jDix4bBMYnpZdSPcnY+KDV6ik3SRMzpMKby/bZl/XUwIiflwRNAFZ0oOl61R/pSaveIJ8t1gs2BUlrGsPs/bcg=="
       },
       "System.Memory": {
         "type": "Transitive",
@@ -169,7 +178,7 @@
       "imageflow.server": {
         "type": "Project",
         "dependencies": {
-          "Imageflow.AllPlatforms": "[0.15.1, )",
+          "Imageflow.AllPlatforms": "[0.15.2, )",
           "Imazen.Common": "[0.1.0--notset, )",
           "System.Text.Json": "[8.0.6, )"
         }

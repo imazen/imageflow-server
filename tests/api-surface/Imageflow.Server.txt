@@ -36,6 +36,7 @@ namespace Imageflow.Server
         public Imageflow.Fluent.SecurityOptions JobSecurityOptions { get; set; }
         public bool MapWebRoot { get; set; }
         public System.Collections.Generic.IReadOnlyCollection<Imageflow.Server.PathMapping> MappedPaths { get; }
+        public long? MaxInputBytes { get; set; }
         public string MyOpenSourceProjectUrl { get; set; }
         public System.Collections.Generic.IReadOnlyCollection<Imageflow.Server.NamedWatermark> NamedWatermarks { get; }
         public Imageflow.Server.RequestSignatureOptions RequestSignatureOptions { get; set; }
@@ -59,6 +60,7 @@ namespace Imageflow.Server
         public Imageflow.Server.ImageflowMiddlewareOptions SetJobSecurityOptions(Imageflow.Fluent.SecurityOptions securityOptions) { }
         public Imageflow.Server.ImageflowMiddlewareOptions SetLicenseKey(Imageflow.Server.EnforceLicenseWith enforcementMethod, string licenseKey) { }
         public Imageflow.Server.ImageflowMiddlewareOptions SetMapWebRoot(bool value) { }
+        public Imageflow.Server.ImageflowMiddlewareOptions SetMaxInputBytes(long? maxInputBytes) { }
         public Imageflow.Server.ImageflowMiddlewareOptions SetMyOpenSourceProjectUrl(string myOpenSourceProjectUrl) { }
         public Imageflow.Server.ImageflowMiddlewareOptions SetRequestSignatureOptions(Imageflow.Server.RequestSignatureOptions options) { }
         public Imageflow.Server.ImageflowMiddlewareOptions SetUsePresetsExclusively(bool value) { }

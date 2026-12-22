@@ -72,11 +72,11 @@
       },
       "Imageflow.AllPlatforms": {
         "type": "Transitive",
-        "resolved": "0.15.1",
-        "contentHash": "Oiaeaz+0ZJip+n+0LD05boBiHKHBWVO79Wnitms3GYzjm9kxYqcSnPtQ9QRdUrwlP39dq8vurYtL4dAZaRmliQ==",
+        "resolved": "0.15.2",
+        "contentHash": "L+5mFhUqtOGkPsp3VbDA4Jrd2YvWLzc20L9wzIB3tIvKswVNZzpp3Jo9GOm82n0sZ8rwKTsDlYlKO6RHvW5n8w==",
         "dependencies": {
           "Imageflow.NativeRuntime.All": "2.3.1-rc01",
-          "Imageflow.Net": "0.15.1"
+          "Imageflow.Net": "0.15.2"
         }
       },
       "Imageflow.NativeRuntime.All": {
@@ -130,8 +130,8 @@
       },
       "Imageflow.Net": {
         "type": "Transitive",
-        "resolved": "0.15.1",
-        "contentHash": "A+gdXZ4gxl++sjGEQIEh1r4CiRMBM5KD2Y0/993weNSPbfkUu+jrP4nGZ/nAOvjM/eRXFYP/gNnazaxDA2QeeQ==",
+        "resolved": "0.15.2",
+        "contentHash": "9MyOfrgMOrC/r0+P0DF24MFanVpVprXewJBl7HIebV0/nc29Ewu/3B28PuHNcp1GV9bPk21N8EHElauWvjELNw==",
         "dependencies": {
           "Microsoft.IO.RecyclableMemoryStream": "[3.0.1, 4.0.0)"
         }
@@ -287,7 +287,7 @@
       "imageflow.server": {
         "type": "Project",
         "dependencies": {
-          "Imageflow.AllPlatforms": "[0.15.1, )",
+          "Imageflow.AllPlatforms": "[0.15.2, )",
           "Imazen.Common": "[0.1.0--notset, )",
           "System.Text.Json": "[8.0.6, )"
         }

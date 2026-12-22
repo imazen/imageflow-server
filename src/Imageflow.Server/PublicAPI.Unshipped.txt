@@ -1,0 +1,3 @@
+~Imageflow.Server.ImageflowMiddlewareOptions.MaxInputBytes.get -> long?
+~Imageflow.Server.ImageflowMiddlewareOptions.MaxInputBytes.set -> void
+~Imageflow.Server.ImageflowMiddlewareOptions.SetMaxInputBytes(long? maxInputBytes) -> Imageflow.Server.ImageflowMiddlewareOptions

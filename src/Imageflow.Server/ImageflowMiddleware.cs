@@ -145,7 +145,17 @@ namespace Imageflow.Server
             
             options.Licensing.FireHeartbeat();
             
-            var imageJobInfo = new ImageJobInfo(context, options, blobProvider);
+            ImageJobInfo imageJobInfo;
+            try
+            {
+                imageJobInfo = new ImageJobInfo(context, options, blobProvider);
+            }
+            catch (InvalidImageCommandException e)
+            {
+                GlobalPerf.Singleton.IncrementCounter("http_400");
+                await StringResponseNoCache(context, 400, e.Message);
+                return;
+            }
 
             if (!imageJobInfo.Authorized)
             {
@@ -218,6 +228,16 @@ namespace Imageflow.Server
             catch (BlobMissingException e)
             {
                 await NotFound(context, e);
+            }
+            catch (InvalidImageCommandException e)
+            {
+                GlobalPerf.Singleton.IncrementCounter("http_400");
+                await StringResponseNoCache(context, 400, e.Message);
+            }
+            catch (InputTooLargeException e)
+            {
+                GlobalPerf.Singleton.IncrementCounter("http_413");
+                await StringResponseNoCache(context, 413, e.Message);
             }
             catch (Exception e)
             {

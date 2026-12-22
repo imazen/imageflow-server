@@ -86,6 +86,7 @@ namespace Imageflow.Server
                 }
                 
                 CommandString = PathHelpers.SerializeCommandString(FinalQuery);
+                RiapiInputValidator.ValidateCommandQuery(FinalQuery, CommandString);
 
                 // Look up watermark names
                 if (FinalQuery.TryGetValue("watermark", out var watermarkValues))
@@ -184,6 +185,7 @@ namespace Imageflow.Server
             // Parse and apply presets before rewriting
             if (args.Query.TryGetValue("preset", out var presetNames))
             {
+                RiapiInputValidator.ValidateCommaSeparatedNames("preset", presetNames);
                 var presetNamesList = presetNames
                     .Split(new[] {','}, StringSplitOptions.RemoveEmptyEntries);
                 foreach (var presetName in presetNamesList)
@@ -385,14 +387,42 @@ namespace Imageflow.Server
                 blob?.Dispose();
             }
 
-            public static async Task<BlobFetchResult> FromCache(BlobFetchCache blobFetchCache)
+            public static async Task<BlobFetchResult> FromCache(BlobFetchCache blobFetchCache, long? maxInputBytes)
             {
                 var sw = Stopwatch.StartNew();
                 using var blob = await blobFetchCache.GetBlob();
                 if (blob == null) return null;
 
-                var source = BufferedStreamSource.UseStreamRemainderAndDisposeWithSource(blob.OpenRead());
-                var bytes = await source.BorrowReadOnlyMemoryAsync(CancellationToken.None);
+                var rawStream = blob.OpenRead();
+                Stream readStream;
+                if (maxInputBytes.HasValue)
+                {
+                    try
+                    {
+                        readStream = new BoundedReadStream(rawStream, maxInputBytes.Value);
+                    }
+                    catch
+                    {
+                        rawStream.Dispose();
+                        throw;
+                    }
+                }
+                else
+                {
+                    readStream = rawStream;
+                }
+
+                var source = BufferedStreamSource.UseStreamRemainderAndDisposeWithSource(readStream);
+                ReadOnlyMemory<byte> bytes;
+                try
+                {
+                    bytes = await source.BorrowReadOnlyMemoryAsync(CancellationToken.None);
+                }
+                catch
+                {
+                    source.Dispose();
+                    throw;
+                }
                 var result = new BlobFetchResult()
                 {
                     memorySource = source,
@@ -409,7 +439,7 @@ namespace Imageflow.Server
             //Fetch all blobs simultaneously
             var blobs = await Task.WhenAll(
                 allBlobs
-                    .Select(BlobFetchResult.FromCache));
+                    .Select(b => BlobFetchResult.FromCache(b, options.MaxInputBytes)));
             try
             {
                 //Add all 
