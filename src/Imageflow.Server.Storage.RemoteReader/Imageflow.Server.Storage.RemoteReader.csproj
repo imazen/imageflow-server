@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>netstandard2.0</TargetFramework>
+    <TargetFrameworks>netstandard2.0;net6.0;net8.0</TargetFrameworks>
     <Title>Imageflow.Server.Storage.RemoteReader - Plugin for fetching source images from remote URLs.</Title>
     <Description>Imageflow.Server plugin for fetching source images from remote URLs.</Description>
     <IsPackable>true</IsPackable>

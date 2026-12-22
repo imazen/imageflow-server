@@ -311,6 +311,29 @@ namespace Imageflow.Server.Tests
         }
 
         [Fact]
+        public async Task SocketsHttpHandler_ConnectCallback_BlocksPrivateIpAtSocketLevel()
+        {
+            using var server = new LocalRawHttpServer(_ => (200, null, "should-not-reach"));
+
+            var policy = new RemoteRedirectPolicy
+            {
+                BlockPrivateNetworks = true,
+                DnsResolver = (host, ct) => Task.FromResult(new[] { IPAddress.Loopback })
+            };
+
+            using var handler = RemoteHttpFetcher.CreatePrimaryHandler(policy);
+            var socketsHandler = Assert.IsType<SocketsHttpHandler>(handler);
+            Assert.False(socketsHandler.AllowAutoRedirect);
+            Assert.NotNull(socketsHandler.ConnectCallback);
+
+            using var client = new HttpClient(socketsHandler, disposeHandler: false);
+            var ex = await Assert.ThrowsAsync<HttpRequestException>(() =>
+                client.GetAsync($"http://rebind.example.com:{server.Port}/img.jpg"));
+            Assert.IsType<UnauthorizedAccessException>(ex.InnerException);
+            Assert.Equal(0, server.RequestCount);
+        }
+
+        [Fact]
         public void RegexTimeout_CatastrophicBacktracking_FailsClosed()
         {
             var policy = new RemoteRedirectPolicy
