@@ -144,12 +144,18 @@ namespace Imageflow.Server.Example
         {
             services.AddControllersWithViews();
 
-            // See the README in src/Imageflow.Server.Storage.RemoteReader/ for more advanced configuration
+            // See the README in src/Imageflow.Server.Storage.RemoteReader/ for redirect & SSRF configuration
             services.AddHttpClient();
-            // To add the RemoteReaderService, you need to all .AddHttpClient() first
             services.AddImageflowRemoteReaderService(new RemoteReaderServiceOptions
                 {
-                    SigningKey = "ChangeMe"
+                    SigningKey = "ChangeMe",
+                    RedirectPolicy = new RemoteRedirectPolicy
+                    {
+                        MaxRedirects = 5,
+                        RequireHttps = true,
+                        BlockPrivateNetworks = true,
+                        AllowSameHostRedirects = true
+                    }
                 }
                 .AddPrefix("/remote/"));
             

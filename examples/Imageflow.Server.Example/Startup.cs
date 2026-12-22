@@ -42,16 +42,31 @@ namespace Imageflow.Server.Example
 
             services.AddControllersWithViews();
 
-            // See the README in src/Imageflow.Server.Storage.RemoteReader/ for more advanced configuration
+            // See the README in src/Imageflow.Server.Storage.RemoteReader/ for redirect & SSRF configuration
             services.AddHttpClient();
-            // To add the RemoteReaderService, you need to all .AddHttpClient() first
             services.AddImageflowRemoteReaderService(new RemoteReaderServiceOptions
                 {
-                    SigningKey = "ChangeMe"
+                    SigningKey = "ChangeMe",
+                    RedirectPolicy = new RemoteRedirectPolicy
+                    {
+                        MaxRedirects = 5,
+                        RequireHttps = true,
+                        BlockPrivateNetworks = true,
+                        AllowSameHostRedirects = true
+                    }
                 }
                 .AddPrefix("/remote/"));
 
-            services.AddImageflowDomainProxyService(new DomainProxyServiceOptions()
+            services.AddImageflowDomainProxyService(new DomainProxyServiceOptions
+                {
+                    RedirectPolicy = new RemoteRedirectPolicy
+                    {
+                        MaxRedirects = 5,
+                        RequireHttps = true,
+                        BlockPrivateNetworks = true,
+                        AllowSameHostRedirects = true
+                    }
+                }
                 .AddPrefix("/iio/", "https://www.imazen.io/")
             );
             var s3east1 = new AmazonS3Client(new AnonymousAWSCredentials(), RegionEndpoint.USEast1);
