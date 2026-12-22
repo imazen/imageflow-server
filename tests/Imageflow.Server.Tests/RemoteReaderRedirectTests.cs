@@ -32,7 +32,7 @@ namespace Imageflow.Server.Tests
         public LocalRawHttpServer(Func<string, (int StatusCode, string? Location, string Body)> handler, IPAddress? bindAddress = null)
         {
             _handler = handler;
-            _listener = new TcpListener(bindAddress ?? IPAddress.Loopback, 0);
+            _listener = bindAddress != null ? new TcpListener(bindAddress, 0) : TcpListener.Create(0);
             _listener.Start();
             Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
             _acceptLoop = Task.Run(() => AcceptLoopAsync(_cts.Token));
@@ -150,8 +150,8 @@ namespace Imageflow.Server.Tests
         [Fact]
         public async Task RemoteReader_DefaultPolicy_BlocksSignedRedirectToUnlistedHost()
         {
-            using var target = new LocalRawHttpServer(_ => (200, null, "internal-secret"), IPAddress.Parse("127.0.0.2"));
-            using var origin = new LocalRawHttpServer(_ => (302, target.BaseUrl("127.0.0.2") + "/secret", "moving"));
+            using var target = new LocalRawHttpServer(_ => (200, null, "internal-secret"));
+            using var origin = new LocalRawHttpServer(_ => (302, target.BaseUrl("localhost") + "/secret", "moving"));
 
             var (svc, sp) = BuildRemoteReader(new RemoteRedirectPolicy());
             using (sp)
@@ -164,12 +164,12 @@ namespace Imageflow.Server.Tests
         [Fact]
         public async Task RemoteReader_AllowAllSignedRedirects_RespectsMaxRedirectsAndBlocklist()
         {
-            using var blocked = new LocalRawHttpServer(_ => (200, null, "blocked"), IPAddress.Parse("127.0.0.3"));
-            using var okTarget = new LocalRawHttpServer(_ => (200, null, "ok-body"), IPAddress.Parse("127.0.0.2"));
+            using var blocked = new LocalRawHttpServer(_ => (200, null, "blocked"));
+            using var okTarget = new LocalRawHttpServer(_ => (200, null, "ok-body"));
             using var origin = new LocalRawHttpServer(path => path switch
             {
-                "/ok.jpg" => (302, okTarget.BaseUrl("127.0.0.2") + "/final.jpg", ""),
-                "/blocked.jpg" => (302, blocked.BaseUrl("127.0.0.3") + "/secret.jpg", ""),
+                "/ok.jpg" => (302, okTarget.BaseUrl("localhost") + "/final.jpg", ""),
+                "/blocked.jpg" => (302, blocked.BaseUrl("blocked.invalid") + "/secret.jpg", ""),
                 "/loop1.jpg" => (302, "/loop2.jpg", ""),
                 "/loop2.jpg" => (302, "/loop3.jpg", ""),
                 "/loop3.jpg" => (302, "/loop4.jpg", ""),
@@ -180,7 +180,7 @@ namespace Imageflow.Server.Tests
             {
                 MaxRedirects = 2,
                 AllowAllSignedRedirects = true,
-                BlockedRedirectDomains = { "127.0.0.3" }
+                BlockedRedirectDomains = { "blocked.invalid" }
             };
             var (svc, sp) = BuildRemoteReader(policy);
             using (sp)
@@ -201,14 +201,14 @@ namespace Imageflow.Server.Tests
         [InlineData(308)]
         public async Task RemoteReader_AllRedirectStatusCodes_Enforced(int statusCode)
         {
-            using var allowed = new LocalRawHttpServer(_ => (200, null, "ok-" + statusCode), IPAddress.Parse("127.0.0.2"));
-            using var denied = new LocalRawHttpServer(_ => (200, null, "no"), IPAddress.Parse("127.0.0.3"));
+            using var allowed = new LocalRawHttpServer(_ => (200, null, "ok-" + statusCode));
+            using var denied = new LocalRawHttpServer(_ => (200, null, "no"));
             using var origin = new LocalRawHttpServer(path =>
                 path == "/allow.jpg"
-                    ? (statusCode, allowed.BaseUrl("127.0.0.2") + "/f.jpg", "")
-                    : (statusCode, denied.BaseUrl("127.0.0.3") + "/f.jpg", ""));
+                    ? (statusCode, allowed.BaseUrl("localhost") + "/f.jpg", "")
+                    : (statusCode, denied.BaseUrl("denied.invalid") + "/f.jpg", ""));
 
-            var (svc, sp) = BuildRemoteReader(new RemoteRedirectPolicy { AllowedRedirectDomains = { "127.0.0.2" } });
+            var (svc, sp) = BuildRemoteReader(new RemoteRedirectPolicy { AllowedRedirectDomains = { "localhost" } });
             using (sp)
             {
                 Assert.Equal("ok-" + statusCode, await ReadWrapperAsync(await svc.Fetch(SignedPath(origin.BaseUrl("127.0.0.1") + "/allow.jpg"))));
@@ -220,8 +220,8 @@ namespace Imageflow.Server.Tests
         [Fact]
         public async Task RemoteReader_DefenseInDepth_MisconfiguredAutoRedirectClientStillBlocked()
         {
-            using var target = new LocalRawHttpServer(_ => (200, null, "secret"), IPAddress.Parse("127.0.0.2"));
-            using var origin = new LocalRawHttpServer(_ => (302, target.BaseUrl("127.0.0.2") + "/secret.jpg", ""));
+            using var target = new LocalRawHttpServer(_ => (200, null, "secret"));
+            using var origin = new LocalRawHttpServer(_ => (302, target.BaseUrl("localhost") + "/secret.jpg", ""));
 
             var (svc, sp) = BuildRemoteReader(new RemoteRedirectPolicy { AllowAllSignedRedirects = false }, useAutoRedirectClient: true);
             using (sp)
@@ -237,14 +237,14 @@ namespace Imageflow.Server.Tests
         [Fact]
         public async Task DomainProxy_AllowsSameHostRedirect_BlocksCrossHostRedirect_SupportsAllowedRedirectDomains()
         {
-            using var allowedCdn = new LocalRawHttpServer(_ => (200, null, "cdn-ok"), IPAddress.Parse("127.0.0.2"));
-            using var evilTarget = new LocalRawHttpServer(_ => (200, null, "evil-secret"), IPAddress.Parse("127.0.0.3"));
+            using var allowedCdn = new LocalRawHttpServer(_ => (200, null, "cdn-ok"));
+            using var evilTarget = new LocalRawHttpServer(_ => (200, null, "evil-secret"));
             using var origin = new LocalRawHttpServer(path => path switch
             {
                 "/same.jpg" => (302, "/v2/same.jpg", ""),
                 "/v2/same.jpg" => (200, null, "same-host-ok"),
-                "/to-cdn.jpg" => (302, allowedCdn.BaseUrl("127.0.0.2") + "/img.jpg", ""),
-                "/to-evil.jpg" => (302, evilTarget.BaseUrl("127.0.0.3") + "/secret.jpg", ""),
+                "/to-cdn.jpg" => (302, allowedCdn.BaseUrl("localhost") + "/img.jpg", ""),
+                "/to-evil.jpg" => (302, evilTarget.BaseUrl("evil.invalid") + "/secret.jpg", ""),
                 _ => (404, null, "not found")
             });
 
@@ -255,7 +255,7 @@ namespace Imageflow.Server.Tests
                     MaxRedirects = 5,
                     RequireHttps = false,
                     AllowSameHostRedirects = true,
-                    AllowedRedirectDomains = { "127.0.0.2" }
+                    AllowedRedirectDomains = { "localhost" }
                 }
             }.AddPrefix("/proxy/", origin.BaseUrl("127.0.0.1"), ignorePrefixCase: true);
 
