@@ -27,13 +27,9 @@ jobs:
             os: ubuntu-24-arm-16gb #our imazen large runner
             cache_dependencies: true
           
-          - name: macos-15-intel
-            os: macos-15-intel
+          - name: macos-latest
+            os: macos-latest
             cache_dependencies: true
-            
-          - name: macos-14-arm
-            os: macos-14
-            cache_dependencies: true                    
 
           - name: windows-11-arm
             os: windows-11-arm
@@ -45,15 +41,15 @@ jobs:
 
     runs-on: ${{matrix.os}}
     steps:     
-    - uses: actions/checkout@v7
-    - uses: actions/cache@v6
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       id: cache
       with:
         path: ~/.nuget/packages
         key: ${{ runner.os }}-nuget-breaker3-${{ hashFiles('**/packages.lock.json') }}
       if: matrix.cache_dependencies
         
-    - uses: nowsprinting/check-version-format-action@v5
+    - uses: nowsprinting/check-version-format-action@313abf385e508f201f555bef71d99afe329a80b5 # v5.0.9
       id: version
       with:
         prefix: 'v'
@@ -93,7 +89,7 @@ jobs:
         dotnet --list-sdks
       
     - name: Setup .NET 6,8
-      uses: actions/setup-dotnet@v6
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       
       with:
         dotnet-version: "6\n8\n"
@@ -113,7 +109,7 @@ jobs:
     - name: Test
       run: dotnet test -c Release --blame --no-build
 
-    - uses: actions/upload-artifact@v7
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
         name: TestResults-${{matrix.os}}-${{ env.ARTIFACT_VERSION }}
@@ -124,7 +120,7 @@ jobs:
 
     # Zip the contents of folder host/publish/ into host/Imageflow.Server.Host-${{matrix.os}}-${{ env.ARTIFACT_VERSION }}.zip
     - name: Zip Server.Host
-      uses: thedoctor0/zip-release@0.7.6
+      uses: thedoctor0/zip-release@b57d897cb5d60cb78b51a507f63fa184cfe35554 # 0.7.6
       with:
         type: 'zip'
         directory: 'host/publish/'
@@ -133,7 +129,7 @@ jobs:
 
     # Upload the publish folder for src/Imageflow.Server.Host to the release artifacts
     - name: Upload Imageflow.Server.Host to artifacts
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: success()
       with:
         name: ${{env.HOST_ZIP_FILE}}
@@ -141,7 +137,7 @@ jobs:
 
     # If this is a release, upload it to the github release page using the git
     - name: Upload Imageflow.Server.Host to release
-      uses: xresloader/upload-to-github-release@v1
+      uses: xresloader/upload-to-github-release@7c5757a90c0bcf0c0e1741da8f2abd7b85e675d0 # v1.6.2
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       if: steps.version.outputs.is_valid == 'true' && github.event_name == 'release'
