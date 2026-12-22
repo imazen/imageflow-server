@@ -1,6 +1,7 @@
 [assembly: Imazen.Common.Licensing.BuildDate("[removed]")]
 [assembly: Imazen.Common.Licensing.Commit("[removed]")]
 [assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/imazen/imageflow-server.git")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Imageflow.Server.Tests")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETStandard,Version=v2.0", FrameworkDisplayName=".NET Standard 2.0")]
 namespace Imageflow.Server.Storage.RemoteReader
 {
@@ -22,14 +23,44 @@ namespace Imageflow.Server.Storage.RemoteReader
     public static class RemoteReaderServiceExtensions
     {
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddImageflowRemoteReaderService(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Imageflow.Server.Storage.RemoteReader.RemoteReaderServiceOptions options) { }
+        public static Microsoft.Extensions.DependencyInjection.IHttpClientBuilder ConfigureImageflowRemoteReaderPolicy(this Microsoft.Extensions.DependencyInjection.IHttpClientBuilder builder, Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy policy) { }
     }
     public class RemoteReaderServiceOptions
     {
         public RemoteReaderServiceOptions() { }
         public System.Func<System.Uri, string> HttpClientSelector { get; set; }
         public bool IgnorePrefixCase { get; set; }
+        public Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy RedirectPolicy { get; set; }
         public string SigningKey { get; set; }
         public System.Collections.Generic.IEnumerable<string> SigningKeys { get; set; }
         public Imageflow.Server.Storage.RemoteReader.RemoteReaderServiceOptions AddPrefix(string prefix) { }
+    }
+    public sealed class RemoteRedirectContext
+    {
+        public RemoteRedirectContext(System.Uri uri, System.Uri originalUri, bool isSignedRequest, bool isRedirect, int redirectDepth) { }
+        public bool IsRedirect { get; }
+        public bool IsSignedRequest { get; }
+        public System.Uri OriginalUri { get; }
+        public int RedirectDepth { get; }
+        public System.Uri Uri { get; }
+    }
+    public class RemoteRedirectPolicy
+    {
+        public RemoteRedirectPolicy() { }
+        public bool AllowAllSignedRedirects { get; set; }
+        public bool AllowSameHostRedirects { get; set; }
+        public System.Collections.Generic.List<string> AllowedDomains { get; set; }
+        public System.Collections.Generic.List<string> AllowedRedirectDomains { get; set; }
+        public System.Collections.Generic.List<string> AllowedRedirectRegexes { get; set; }
+        public System.Collections.Generic.List<string> AllowedRegexes { get; set; }
+        public System.Func<Imageflow.Server.Storage.RemoteReader.RemoteRedirectContext, bool?> AuthorizeRequest { get; set; }
+        public bool BlockPrivateNetworks { get; set; }
+        public System.Collections.Generic.List<string> BlockedDomains { get; set; }
+        public System.Collections.Generic.List<string> BlockedRedirectDomains { get; set; }
+        public System.Collections.Generic.List<string> BlockedRedirectRegexes { get; set; }
+        public System.Collections.Generic.List<string> BlockedRegexes { get; set; }
+        public int MaxRedirects { get; set; }
+        public bool RequireHttps { get; set; }
+        public bool IsAllowedScheme(System.Uri uri) { }
     }
 }

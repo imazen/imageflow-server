@@ -18,6 +18,7 @@ namespace Imageflow.Server.Storage.RemoteReader
         private readonly RemoteReaderServiceOptions options;
         private readonly ILogger<RemoteReaderService> logger;
         private readonly Func<Uri, string> httpClientSelector;
+        private readonly RemoteRedirectPolicy redirectPolicy;
 
         public RemoteReaderService(RemoteReaderServiceOptions options
             , ILogger<RemoteReaderService> logger
@@ -27,7 +28,16 @@ namespace Imageflow.Server.Storage.RemoteReader
             this.options = options;
             this.logger = logger;
             this.httpFactory = httpFactory;
-            httpClientSelector = options.HttpClientSelector ?? (_ => "");
+            this.redirectPolicy = options.RedirectPolicy ?? new RemoteRedirectPolicy();
+            if (options.UseRegisteredSafeDefaultClient &&
+                (options.HttpClientSelector == null || ReferenceEquals(options.HttpClientSelector, RemoteReaderServiceOptions.DefaultHttpClientSelector)))
+            {
+                httpClientSelector = _ => RemoteHttpFetcher.DefaultSafeClientName;
+            }
+            else
+            {
+                httpClientSelector = options.HttpClientSelector ?? (_ => "");
+            }
 
             prefixes.AddRange(this.options.Prefixes);
             prefixes.Sort((a, b) => b.Length.CompareTo(a.Length));
@@ -77,37 +87,38 @@ namespace Imageflow.Server.Storage.RemoteReader
                 throw new BlobMissingException($"RemoteReader blob \"{virtualPath}\" not found. Invalid Uri: {url}");
             }
 
-            var httpClientName = httpClientSelector(uri);
-            using (var http = httpFactory.CreateClient(httpClientName))
+            try
             {
+                var resp = await RemoteHttpFetcher.SendWithRedirectsAsync(
+                    uri,
+                    isSignedRequest: true,
+                    redirectPolicy,
+                    targetUri => httpFactory.CreateClient(httpClientSelector(targetUri)),
+                    msg => logger?.LogWarning("{Message}", msg)).ConfigureAwait(false);
 
-
-                try
+                if (!resp.IsSuccessStatusCode)
                 {
-                    var resp = await http.GetAsync(url);
-
-                    if (!resp.IsSuccessStatusCode)
-                    {
-                        logger?.LogWarning(
-                            "RemoteReader blob {VirtualPath} not found. The remote {Url} responded with status: {StatusCode}",
-                            virtualPath, url, resp.StatusCode);
-                        throw new BlobMissingException(
-                            $"RemoteReader blob \"{virtualPath}\" not found. The remote \"{url}\" responded with status: {resp.StatusCode}");
-                    }
-
-                    return new RemoteReaderBlob(resp);
-                }
-                catch (BlobMissingException)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    logger?.LogWarning(ex, "RemoteReader blob error retrieving {Url} for {VirtualPath}", url,
-                        virtualPath);
+                    var statusCode = resp.StatusCode;
+                    resp.Dispose();
+                    logger?.LogWarning(
+                        "RemoteReader blob {VirtualPath} not found. The remote {Url} responded with status: {StatusCode}",
+                        virtualPath, url, statusCode);
                     throw new BlobMissingException(
-                        $"RemoteReader blob error retrieving \"{url}\" for \"{virtualPath}\".", ex);
+                        $"RemoteReader blob \"{virtualPath}\" not found. The remote \"{url}\" responded with status: {statusCode}");
                 }
+
+                return new RemoteReaderBlob(resp);
+            }
+            catch (BlobMissingException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(ex, "RemoteReader blob error retrieving {Url} for {VirtualPath}", url,
+                    virtualPath);
+                throw new BlobMissingException(
+                    $"RemoteReader blob error retrieving \"{url}\" for \"{virtualPath}\".", ex);
             }
         }
 

@@ -40,28 +40,36 @@ app.UseImageflow(new ImageflowMiddlewareOptions()
 ```
 
 
-## Configuring request settings, Limiting Redirects, & More
+## Configuring Redirects, Allow/Deny Rules, & Private Network Blocking
 
-You can configure the [HttpClientHandler](https://docs.microsoft.com/en-us/dotnet/api/system.net.http.httpclienthandler?view=net-5.0) directly using ConfigurePrimaryHttpMessageHandler().
+`RemoteReaderService` follows HTTP redirects (`300` with `Location`, `301`, `302`, `303`, `307`, `308`) manually and validates **every redirect hop** against `RemoteReaderServiceOptions.RedirectPolicy`:
 
-NOTE: This is a lambda that generates a new instance each time (note the `() => new ...`)
+* **`MaxRedirects`** (default `5`; set to `0` to disable redirects)
+* **`AllowAllSignedRedirects`** (default `false`): signing an initial URL does **not** implicitly allow redirects to arbitrary hosts unless you opt in here or list permitted targets in `AllowedDomains` / `AllowedRedirectDomains` / `AllowSameHostRedirects` / `AuthorizeRequest`.
+* **`RequireHttps`** (default `false`): restricts both initial requests and redirect hops to `https://` only (blocking `https://` → `http://` downgrades).
+* **`BlockPrivateNetworks`** (default `false`): rejects IP literals and DNS resolutions in non-public/reserved IPv4 & IPv6 ranges (RFC 6890: loopback, RFC 1918 LAN, CGNAT, link-local / cloud IMDS `169.254.169.254` & `fd00:ec2::254`, IPv6 ULA, IPv4-mapped IPv6, NAT64, 6to4, Teredo, multicast).
+* **`AllowedDomains` / `AllowedRedirectDomains` / `BlockedDomains` / `BlockedRedirectDomains`** (exact or `*.domain`) and **`AllowedRegexes` / `AllowedRedirectRegexes` / `BlockedRegexes` / `BlockedRedirectRegexes`** (200ms timeout, fail-closed).
 
-NOTE: The `RemoteReaderServiceOptions.RedirectLimit` has been removed in favour of configuring the `HttpClientHandler` directly. 
+When using a custom named `HttpClient`, call `.ConfigureImageflowRemoteReaderPolicy(remoteReaderServiceOptions.RedirectPolicy)` so `AllowAutoRedirect = false` (and `SocketsHttpHandler.ConnectCallback` on .NET 5+) is configured on the primary handler:
 
 ```C#
-services.AddHttpClient(nameof(RemoteReaderService))
-.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-    {
-        AllowAutoRedirect = true,
-        MaxAutomaticRedirections = 10
-    });
-
 var remoteReaderServiceOptions = new RemoteReaderServiceOptions
 {
     SigningKey = "ChangeMe",
-    HttpClientSelector = _ => nameof(RemoteReaderService)
+    HttpClientSelector = _ => nameof(RemoteReaderService),
+    RedirectPolicy = new RemoteRedirectPolicy
+    {
+        MaxRedirects = 5,
+        RequireHttps = true,
+        BlockPrivateNetworks = true,
+        AllowSameHostRedirects = true,
+        AllowedRedirectDomains = { "cdn.example.com", "*.s3.amazonaws.com" }
+    }
 }
 .AddPrefix("/remote/");
+
+services.AddHttpClient(nameof(RemoteReaderService))
+    .ConfigureImageflowRemoteReaderPolicy(remoteReaderServiceOptions.RedirectPolicy);
 
 services.AddImageflowRemoteReaderService(remoteReaderServiceOptions);
 ```

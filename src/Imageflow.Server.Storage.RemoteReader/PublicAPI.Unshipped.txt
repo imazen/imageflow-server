@@ -1,0 +1,42 @@
+#nullable enable
+Imageflow.Server.Storage.RemoteReader.RemoteRedirectContext
+Imageflow.Server.Storage.RemoteReader.RemoteRedirectContext.IsRedirect.get -> bool
+Imageflow.Server.Storage.RemoteReader.RemoteRedirectContext.IsSignedRequest.get -> bool
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectContext.OriginalUri.get -> System.Uri
+Imageflow.Server.Storage.RemoteReader.RemoteRedirectContext.RedirectDepth.get -> int
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectContext.RemoteRedirectContext(System.Uri uri, System.Uri originalUri, bool isSignedRequest, bool isRedirect, int redirectDepth) -> void
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectContext.Uri.get -> System.Uri
+Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy
+Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.AllowAllSignedRedirects.get -> bool
+Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.AllowAllSignedRedirects.set -> void
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.AllowedDomains.get -> System.Collections.Generic.List<string>
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.AllowedDomains.set -> void
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.AllowedRedirectDomains.get -> System.Collections.Generic.List<string>
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.AllowedRedirectDomains.set -> void
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.AllowedRedirectRegexes.get -> System.Collections.Generic.List<string>
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.AllowedRedirectRegexes.set -> void
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.AllowedRegexes.get -> System.Collections.Generic.List<string>
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.AllowedRegexes.set -> void
+Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.AllowSameHostRedirects.get -> bool
+Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.AllowSameHostRedirects.set -> void
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.AuthorizeRequest.get -> System.Func<Imageflow.Server.Storage.RemoteReader.RemoteRedirectContext, bool?>
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.AuthorizeRequest.set -> void
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.BlockedDomains.get -> System.Collections.Generic.List<string>
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.BlockedDomains.set -> void
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.BlockedRedirectDomains.get -> System.Collections.Generic.List<string>
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.BlockedRedirectDomains.set -> void
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.BlockedRedirectRegexes.get -> System.Collections.Generic.List<string>
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.BlockedRedirectRegexes.set -> void
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.BlockedRegexes.get -> System.Collections.Generic.List<string>
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.BlockedRegexes.set -> void
+Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.BlockPrivateNetworks.get -> bool
+Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.BlockPrivateNetworks.set -> void
+~Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.IsAllowedScheme(System.Uri uri) -> bool
+Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.MaxRedirects.get -> int
+Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.MaxRedirects.set -> void
+Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.RemoteRedirectPolicy() -> void
+Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.RequireHttps.get -> bool
+Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy.RequireHttps.set -> void
+~Imageflow.Server.Storage.RemoteReader.RemoteReaderServiceOptions.RedirectPolicy.get -> Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy
+~Imageflow.Server.Storage.RemoteReader.RemoteReaderServiceOptions.RedirectPolicy.set -> void
+~static Imageflow.Server.Storage.RemoteReader.RemoteReaderServiceExtensions.ConfigureImageflowRemoteReaderPolicy(this Microsoft.Extensions.DependencyInjection.IHttpClientBuilder builder, Imageflow.Server.Storage.RemoteReader.RemoteRedirectPolicy policy) -> Microsoft.Extensions.DependencyInjection.IHttpClientBuilder

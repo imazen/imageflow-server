@@ -16,7 +16,17 @@ namespace Imageflow.Server.Storage.RemoteReader
         public IEnumerable<string> SigningKeys { get; set; }
         public bool IgnorePrefixCase { get; set; }
 
-        public Func<Uri, string> HttpClientSelector { get; set; } = _ => "";
+        internal static readonly Func<Uri, string> DefaultHttpClientSelector = _ => "";
+
+        public Func<Uri, string> HttpClientSelector { get; set; } = DefaultHttpClientSelector;
+
+        /// <summary>
+        /// Controls redirect limits, scheme enforcement, domain/regex allow and deny rules, and private-network SSRF protection.
+        /// Defaults to MaxRedirects = 5, AllowAllSignedRedirects = false, RequireHttps = false, BlockPrivateNetworks = false.
+        /// </summary>
+        public RemoteRedirectPolicy RedirectPolicy { get; set; } = new RemoteRedirectPolicy();
+
+        internal bool UseRegisteredSafeDefaultClient { get; set; }
 
         public RemoteReaderServiceOptions AddPrefix(string prefix)
         {
