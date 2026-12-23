@@ -669,14 +669,32 @@ namespace Imazen.HybridCache
             var swIo = Stopwatch.StartNew();
             // We only force an immediate File.Exists check when running from the Queue
             // Otherwise it happens inside the lock
-            var fileWriteResult = await FileWriter.TryWriteFile(entry, async delegate(Stream s, CancellationToken ct2)
+            CacheFileWriter.FileWriteStatus fileWriteResult;
+            try
             {
-                if (ct2.IsCancellationRequested) throw new OperationCanceledException(ct2);
+                fileWriteResult = await FileWriter.TryWriteFile(entry, async delegate(Stream s, CancellationToken ct2)
+                {
+                    if (ct2.IsCancellationRequested) throw new OperationCanceledException(ct2);
 
-                using var fromStream = blob.BorrowStream(DisposalPromise.CallerDisposesStreamThenBlob);
-                await fromStream.CopyToAsync(s, 81920, ct2);
-            }, !insideImageDeliveryRequest, Options.WaitForIdenticalDiskWritesMs, ct);
+                    using var fromStream = blob.BorrowStream(DisposalPromise.CallerDisposesStreamThenBlob);
+                    await fromStream.CopyToAsync(s, 81920, ct2);
+                }, !insideImageDeliveryRequest, Options.WaitForIdenticalDiskWritesMs, ct);
+            }
+            catch
+            {
+                await RollbackReservedRecordAsync(entry, newRecord);
+                throw;
+            }
             swIo.Stop();
+
+            if (fileWriteResult == CacheFileWriter.FileWriteStatus.LockTimeout)
+            {
+                await RollbackReservedRecordAsync(entry, newRecord);
+                Logger?.LogWarning(
+                    "HybridCache {Sync} write failed; disk lock timeout exceeded after {IoTime}ms - {Path}",
+                    syncString, swIo.ElapsedMilliseconds, entry.RelativePath);
+                return AsyncCacheDetailResult.WriteTimedOut;
+            }
 
             var swMarkCreated = Stopwatch.StartNew();
             // Mark the file as created so it can be deleted
@@ -686,12 +704,6 @@ namespace Imazen.HybridCache
 
             switch (fileWriteResult)
             {
-                case CacheFileWriter.FileWriteStatus.LockTimeout:
-                    //We failed to lock the file.
-                    Logger?.LogWarning(
-                        "HybridCache {Sync} write failed; disk lock timeout exceeded after {IoTime}ms - {Path}",
-                        syncString, swIo.ElapsedMilliseconds, entry.RelativePath);
-                    return AsyncCacheDetailResult.WriteTimedOut;
                 case CacheFileWriter.FileWriteStatus.FileAlreadyExists:
                     Logger?.LogTrace(
                         "HybridCache {Sync} write found file already exists in {IoTime}ms, after a {DelayTime}ms delay and {CreationTime}- {Path}",
@@ -727,6 +739,24 @@ namespace Imazen.HybridCache
                     return AsyncCacheDetailResult.WriteSucceeded;
                 default:
                     throw new ArgumentOutOfRangeException();
+            }
+        }
+
+        private async Task RollbackReservedRecordAsync(CacheEntry entry, CacheDatabaseRecord reservedRecord)
+        {
+            try
+            {
+                if (File.Exists(entry.PhysicalPath)) return;
+                var shard = Database.GetShardForKey(entry.RelativePath);
+                var current = await Database.GetRecord(shard, entry.RelativePath);
+                if (ReferenceEquals(current, reservedRecord))
+                {
+                    await Database.DeleteRecord(shard, reservedRecord);
+                }
+            }
+            catch
+            {
+                // Best-effort rollback on abort/shutdown; never mask the original exception.
             }
         }
 

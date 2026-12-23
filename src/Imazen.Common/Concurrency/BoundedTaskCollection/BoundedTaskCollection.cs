@@ -120,30 +120,37 @@ namespace Imazen.Common.Concurrency.BoundedTaskCollection {
 
         public async Task StopAsync(CancellationToken cancellationToken)
         {
+            // Cancel in-flight background cache saves immediately so shutdown/redeploy stays fast
+            // even when remote/disk caches are slow. Cooperative writers abort atomically (temp-file
+            // cleanup + cancellation) and bounded shutdown waits respect cancellationToken.
             lock (syncStopping)
             {
                 stopped = true;
+                cts.Cancel();
             }
 
-            // Allow in-flight background uploads to drain cleanly during graceful shutdown,
-            // only cancelling them if the host shutdown token itself fires.
-            using var cancelRegistration = cancellationToken.Register(static state =>
+            var allTasks = AwaitAllCurrentTasks();
+            if (!allTasks.IsCompleted && cancellationToken.CanBeCanceled)
             {
-                try
+                var cancelTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using (cancellationToken.Register(static state => ((TaskCompletionSource<bool>)state!).TrySetResult(true), cancelTcs))
                 {
-                    ((CancellationTokenSource)state!).Cancel();
+                    await Task.WhenAny(allTasks, cancelTcs.Task).ConfigureAwait(false);
                 }
-                catch (ObjectDisposedException)
-                {
-                }
-            }, cts);
-
-            await AwaitAllCurrentTasks();
-            foreach (var item in c.Values)
-            {
-                (item as IDisposable)?.Dispose();
             }
-            c.Clear();
+            else
+            {
+                await allTasks.ConfigureAwait(false);
+            }
+
+            if (allTasks.IsCompleted)
+            {
+                foreach (var item in c.Values)
+                {
+                    (item as IDisposable)?.Dispose();
+                }
+                c.Clear();
+            }
         }
     }
 }

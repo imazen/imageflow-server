@@ -57,4 +57,51 @@ public class CacheUploadTests
         }
         Assert.Throws<ObjectDisposedException>(() => upload.ForkReference());
     }
+
+    [Fact]
+    public async Task StopAsync_CancelsSlowUploadsImmediately_ForFastShutdown()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var started = new TaskCompletionSource<IBlobWrapper>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var uploadCanceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cache = new Mock<IBlobCache>();
+        cache.Setup(c => c.UniqueName).Returns("slow-remote");
+        cache.Setup(c => c.CacheFetch(It.IsAny<IBlobCacheRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BlobCacheFetchFailure.MissResult(cache.Object, null));
+        cache.Setup(c => c.CachePut(It.IsAny<ICacheEventDetails>(), It.IsAny<CancellationToken>()))
+            .Returns(async (ICacheEventDetails e, CancellationToken putCt) =>
+            {
+                started.TrySetResult(e.Result!.Unwrap());
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(30), putCt);
+                    return CodeResult.Ok();
+                }
+                catch (OperationCanceledException) when (putCt.IsCancellationRequested)
+                {
+                    uploadCanceled.TrySetResult(true);
+                    throw;
+                }
+            });
+
+        using var source = new BlobWrapper(null, new MemoryBlob(new byte[16], Mock.Of<IBlobAttributes>(), TimeSpan.Zero));
+        var logger = new Mock<IReLogger>();
+        var options = BlobCachingTestHarnessOptions.TestSingleCacheSync(cache.Object,
+            (_, _) => new ValueTask<CodeResult<IBlobWrapper>>(CodeResult<IBlobWrapper>.Ok(source.ForkReference())),
+            logger.Object) with
+        {
+            DelayRequestUntilUploadsComplete = false,
+            MaxUploadQueueBytes = 1024 * 1024
+        };
+        var harness = new BlobCachingTestHarness(options);
+
+        using var response = (await harness.RequestBlobWrapper("/slow-image", cancellationToken: ct)).Unwrap();
+        var uploadBlob = await started.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        using var stopCts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        await harness.StopAsync(stopCts.Token);
+
+        Assert.True(await uploadCanceled.Task.WaitAsync(TimeSpan.FromSeconds(2), ct));
+        Assert.Throws<ObjectDisposedException>(() => uploadBlob.ForkReference());
+    }
 }
