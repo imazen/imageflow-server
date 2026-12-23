@@ -84,19 +84,25 @@ public class NonOverlappingAsyncRunnerTests
     public async Task RunAsync_ShouldNotStartNewTask_WhenFireAndForgetIsUsed()
     {
         int executionCount = 0;
+        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         async ValueTask<int> TestOverlappingTask(CancellationToken ct)
         {
-            await Task.Delay(50, ct);
             Interlocked.Increment(ref executionCount);
+            started.TrySetResult(true);
+            await release.Task.WaitAsync(ct);
             return 1;
         }
 
         var runner = CreateIntRunner(TestOverlappingTask);
         runner.FireAndForget();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
-        var task1 = runner.RunAsync(TimeSpan.FromMilliseconds(500),TestContext.Current.CancellationToken);
-        var task2 = runner.RunAsync(TimeSpan.FromMilliseconds(500),TestContext.Current.CancellationToken);
+        var task1 = runner.RunAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var task2 = runner.RunAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        release.TrySetResult(true);
+
         var result1 = await task1;
         var result2 = await task2;
         Assert.Equal(1, result1);
@@ -222,8 +228,9 @@ public class NonOverlappingAsyncRunnerTests
     {
         var runner = CreateIntRunner(TestTaskWith10MsDelayedException);
         var cts = new CancellationTokenSource();
-        var task = runner.RunAsync(TimeSpan.FromMilliseconds(1000), cts.Token);
-        await Task.Delay(100,TestContext.Current.CancellationToken);
+        var task = runner.RunAsync(TimeSpan.FromSeconds(5), cts.Token).AsTask();
+        // Wait deterministically for the task to fault before cancelling cts
+        await task.ContinueWith(_ => { }, TaskContinuationOptions.ExecuteSynchronously);
         cts.Cancel();
         await Assert.ThrowsAsync<ArbitraryException>(async () => await task);
     }
@@ -248,29 +255,30 @@ public class NonOverlappingAsyncRunnerTests
             }
 
             return 1;
-        }, reuseResultWithinMs: 0, taskTimeout: TimeSpan.FromMilliseconds(100));
+        }, reuseResultWithinMs: 0, taskTimeout: TimeSpan.FromMilliseconds(500));
         var cts = new CancellationTokenSource();
         // try with task exception first
         throwNextCount = 1;
-        var task = runner.RunAsync(TimeSpan.FromMilliseconds(1000), cts.Token);
+        var task = runner.RunAsync(TimeSpan.FromSeconds(5), cts.Token);
         await Assert.ThrowsAsync<ArbitraryException>(async () => await task);
         Assert.Equal(1, executionCount);
         // Now try again, caller timeout being first (never guaranteed, the scheduler may be busy)
         // The task itself isn't cancelled. 
-        task = runner.RunAsync(TimeSpan.FromMilliseconds(5), cts.Token);
+        taskDelay = 200;
+        task = runner.RunAsync(TimeSpan.FromMilliseconds(10), cts.Token);
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await task);
         // Now try again with caller cancellation being first
-        task = runner.RunAsync(TimeSpan.FromMilliseconds(1000), cts.Token);
+        task = runner.RunAsync(TimeSpan.FromSeconds(5), cts.Token);
         cts.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await task);
         // Now try again with task cancellation being first
-        taskDelay = 1000;
+        taskDelay = 2000;
         task = runner.RunAsync(default, TestContext.Current.CancellationToken);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await task);
         taskDelay = 0;
         // Now try again with exception being first
         throwNextCount = 1;
-        task = runner.RunAsync(TimeSpan.FromMilliseconds(1000), TestContext.Current.CancellationToken);
+        task = runner.RunAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         await Assert.ThrowsAsync<ArbitraryException>(async () => await task);
         Assert.Equal(3, executionCount);
         // Now try again spamming, no exceptions
@@ -282,22 +290,39 @@ public class NonOverlappingAsyncRunnerTests
         }
 
         executionCount = 0;
-        if (runner is NonOverlappingCachedRunner<int> cachedRunner)
+        var fireStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fireRelease = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fireRunner = CreateIntRunner(async ct =>
+        {
+            Interlocked.Increment(ref executionCount);
+            fireStarted.TrySetResult(true);
+            await fireRelease.Task.WaitAsync(ct);
+            return 1;
+        }, reuseResultWithinMs: 0, taskTimeout: TimeSpan.FromSeconds(5));
+        if (fireRunner is NonOverlappingCachedRunner<int> cachedRunner)
         {
             // Now try fire and forget 10x, expecting only one execution
             for (int i = 0; i < 10; i++)
             {
-                cachedRunner.FireAndForget(TimeSpan.FromMilliseconds(1000));
+                cachedRunner.FireAndForget(TimeSpan.FromSeconds(5));
             }
-        }else{
+        }
+        else
+        {
             // Now try fire and forget 10x, expecting only one execution
             for (int i = 0; i < 10; i++)
             {
-                runner.FireAndForget();
+                fireRunner.FireAndForget();
             }
         }
-        await runner.RunAsync(default, TestContext.Current.CancellationToken);
+        await fireStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var waitTask = fireRunner is NonOverlappingCachedRunner<int> cachedWaiter
+            ? cachedWaiter.RunAsyncReuse(TimeSpan.FromSeconds(5), default, TestContext.Current.CancellationToken)
+            : fireRunner.RunAsync(default, TestContext.Current.CancellationToken);
+        fireRelease.TrySetResult(true);
+        await waitTask;
         Assert.Equal(1, executionCount);
+        fireRunner.Dispose();
 
         runner.Dispose();
     }

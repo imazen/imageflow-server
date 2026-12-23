@@ -5,6 +5,7 @@ using Imazen.Abstractions.BlobCache;
 using Imazen.Abstractions.Blobs.LegacyProviders;
 
 using Imazen.Abstractions.Logging;
+using Microsoft.Extensions.Logging;
 using Imazen.Abstractions.Resulting;
 using Imazen.Common.Storage;
 using Imazen.Routing.Engine;
@@ -153,9 +154,16 @@ internal class LegacyRoutingEngine : IRoutingEngine
         var mappedPaths = options.MappedPaths.Cast<IPathMapping>().ToList();
         if (options.MapWebRoot)
         {
-            if (env?.WebRootPath == null)
-                throw new InvalidOperationException("Cannot call MapWebRoot if env.WebRootPath is null");
-            mappedPaths.Add(new PathMapping("/", env.WebRootPath));
+            if (string.IsNullOrWhiteSpace(env?.WebRootPath))
+            {
+                logger.LogWarning(
+                    "Imageflow MapWebRoot is enabled, but IWebHostEnvironment.WebRootPath is null (no wwwroot directory was found). " +
+                    "Skipping '/' web root mapping. Create a wwwroot directory or call SetMapWebRoot(false) to silence this warning.");
+            }
+            else
+            {
+                mappedPaths.Add(new PathMapping("/", env.WebRootPath));
+            }
         }
 
         var builder = new RoutingBuilder();

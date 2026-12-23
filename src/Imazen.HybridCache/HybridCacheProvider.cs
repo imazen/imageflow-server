@@ -147,31 +147,68 @@ public class HybridCacheProvider : ICacheProvider
             Tags = new[] { SearchableBlobTag.CreateUnvalidated(SourcePrefixTagKey, sourcePrefix) }
         };
 
-        // Reserve space (may trigger LRU eviction)
-        var reserveResult = await _cleanupManager.TryReserveSpace(
-            entry, record, allowEviction: true, _evictAndWriteLocks, ct);
-
-        if (!reserveResult.Success)
-            return; // Silently drop — eviction couldn't free enough space
-
-        // Write the file
-        var writeResult = await _fileWriter.TryWriteFile(entry,
-            async (stream, ct2) =>
-            {
-#if NET8_0_OR_GREATER
-                await stream.WriteAsync(data, ct2);
-#else
-                await stream.WriteAsync(data, 0, data.Length, ct2);
-#endif
-            },
-            recheckFileSystemFirst: true,
-            timeoutMs: 15000,
-            ct);
-
-        if (writeResult == CacheFileWriter.FileWriteStatus.FileCreated)
+        await _evictAndWriteLocks.TryExecuteAsync(entry.RelativePath, 15000, ct, async () =>
         {
-            var capturedRecord = record;
-            await _cleanupManager.MarkFileCreated(entry, DateTime.UtcNow, () => capturedRecord);
+            // Reserve space (may trigger LRU eviction)
+            var reserveResult = await _cleanupManager.TryReserveSpace(
+                entry, record, allowEviction: true, _evictAndWriteLocks, ct);
+
+            if (!reserveResult.Success)
+                return; // Silently drop — eviction couldn't free enough space
+
+            CacheFileWriter.FileWriteStatus writeResult;
+            try
+            {
+                // Write the file
+                writeResult = await _fileWriter.TryWriteFile(entry,
+                    async (stream, ct2) =>
+                    {
+#if NET8_0_OR_GREATER
+                        await stream.WriteAsync(data, ct2);
+#else
+                        await stream.WriteAsync(data, 0, data.Length, ct2);
+#endif
+                    },
+                    recheckFileSystemFirst: true,
+                    timeoutMs: 15000,
+                    ct);
+            }
+            catch
+            {
+                await RollbackReservedRecordAsync(entry, record);
+                throw;
+            }
+
+            if (writeResult == CacheFileWriter.FileWriteStatus.LockTimeout)
+            {
+                await RollbackReservedRecordAsync(entry, record);
+                return;
+            }
+
+            if (writeResult == CacheFileWriter.FileWriteStatus.FileCreated ||
+                writeResult == CacheFileWriter.FileWriteStatus.FileAlreadyExists)
+            {
+                var capturedRecord = record;
+                await _cleanupManager.MarkFileCreated(entry, DateTime.UtcNow, () => capturedRecord);
+            }
+        });
+    }
+
+    private async Task RollbackReservedRecordAsync(CacheEntry entry, CacheDatabaseRecord reservedRecord)
+    {
+        try
+        {
+            if (File.Exists(entry.PhysicalPath)) return;
+            var shard = _database.GetShardForKey(entry.RelativePath);
+            var current = await _database.GetRecord(shard, entry.RelativePath);
+            if (ReferenceEquals(current, reservedRecord))
+            {
+                await _database.DeleteRecord(shard, reservedRecord);
+            }
+        }
+        catch
+        {
+            // Best-effort rollback on abort/shutdown; never mask the original exception.
         }
     }
 

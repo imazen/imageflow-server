@@ -82,7 +82,8 @@ namespace Imazen.HybridCache
         /// </summary>
         internal AsyncLockProvider FileWriteLocks { get; }
 
-        // TODO: carefully review all these locks to ensure the key construction mechanism is the same on all
+        // Keyed by RelativePath across AsyncCache, CleanupManager, and HybridCacheProvider
+        // so writes, evictions, deletes, and tag purges mutually exclude each other.
         internal AsyncLockProvider EvictAndWriteLocks { get; }
 
         internal CacheFileWriter FileWriter { get; }
@@ -568,14 +569,12 @@ namespace Imazen.HybridCache
         public Task<CodeResult<IAsyncEnumerable<CodeResult<IBlobStorageReference>>>> CachePurgeByTag(SearchableBlobTag tag,
             CancellationToken cancellationToken = default)
         {
-            // MAJOR FLAW - delete locks on relative path, other users of this use the string key
             return CleanupManager.CachePurgeByTag(tag, EvictAndWriteLocks, cancellationToken);
         }
 
         public Task<CodeResult> CacheDelete(IBlobStorageReference reference,
             CancellationToken cancellationToken = default)
         {
-            // MAJOR FLAW - delete locks on relative path, other users of this use the string key
             return CleanupManager.CacheDelete(((FileBlobStorageReference)reference).RelativePath, EvictAndWriteLocks,
                 cancellationToken);
         }
