@@ -7,9 +7,19 @@ on:
     branches: [ main ]
   release:
     types: [ published ]
-    
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
+
 jobs:
   build:
+    timeout-minutes: 45
+    outputs:
+      valid_version: ${{ steps.version.outputs.is_valid }}
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +52,9 @@ jobs:
     runs-on: ${{matrix.os}}
     steps:     
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       id: cache
       with:
@@ -54,10 +67,6 @@ jobs:
       with:
         prefix: 'v'
 
-    - name: Upload planned for Nuget.org?
-      run: echo "This runner will upload to Nuget.org if tests pass"
-      if: matrix.uploader && github.event_name == 'release' &&  steps.version.outputs.is_valid == 'true'
-      
     - name: Set the release version (if applicable)
       run: |
         echo "TAGGED_VERSION=${{ steps.version.outputs.full_without_prefix }}" >> $GITHUB_ENV
@@ -107,13 +116,14 @@ jobs:
       run: dotnet build --maxcpucount:1 -c Release
       
     - name: Test
-      run: dotnet test -c Release --blame --no-build
+      run: dotnet test -c Release --blame --no-build --logger trx
 
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       if: failure()
       with:
         name: TestResults-${{matrix.os}}-${{ env.ARTIFACT_VERSION }}
-        path: TestResults/
+        path: '**/TestResults/**'
+        if-no-files-found: ignore
 
     - name: Publish Host App
       run: dotnet publish -c Release -o host/publish/ src/Imageflow.Server.Host/Imageflow.Server.Host.csproj
@@ -134,23 +144,50 @@ jobs:
       with:
         name: ${{env.HOST_ZIP_FILE}}
         path: host/${{env.HOST_ZIP_FILE}}
+        if-no-files-found: error
 
-    # If this is a release, upload it to the github release page using the git
-    - name: Upload Imageflow.Server.Host to release
-      uses: xresloader/upload-to-github-release@7c5757a90c0bcf0c0e1741da8f2abd7b85e675d0 # v1.6.2
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      if: steps.version.outputs.is_valid == 'true' && github.event_name == 'release'
-      with:
-        file: "host/${{env.HOST_ZIP_FILE}}"
-        tags: true
-        overwrite: true
-        verbose: true
-        
     - name: Pack
       run: dotnet pack -c Release --include-source ${{ env.TAGGED_VERSION == '' && '/p:EnablePackageValidation=false' || '' }}
 
-    - name: Publish NuGet packages to Nuget.org
+    - name: Save release packages
       if: steps.version.outputs.is_valid == 'true' && github.event_name == 'release' && matrix.uploader
-      run: |
-        dotnet nuget push bin/Release/*.nupkg --skip-duplicate --api-key ${{ secrets.NUGET_API_KEY }} --source nuget.org
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: NuGetPackages
+        path: bin/Release/*nupkg
+        if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'release' && needs.build.outputs.valid_version == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+    - name: Download host archives
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: Imageflow.Server.Host-*.zip
+        merge-multiple: true
+        path: host
+
+    - name: Upload host archives to release
+      uses: xresloader/upload-to-github-release@7c5757a90c0bcf0c0e1741da8f2abd7b85e675d0 # v1.6.2
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        file: 'host/Imageflow.Server.Host-*.zip'
+        tags: true
+        overwrite: true
+
+    - name: Download release packages
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: NuGetPackages
+        path: NuGetPackages
+
+    - name: Publish NuGet packages to NuGet.org
+      env:
+        NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+      run: dotnet nuget push 'NuGetPackages/*.nupkg' --skip-duplicate --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
