@@ -65,9 +65,12 @@ public class TomlParserContext{
         // Get all the app variables
         AppVariables = new Dictionary<string, string>
         {
-            { "approot", env.ContentRootPath },
-            { "wwwroot", env.WebRootPath }
+            { "approot", env.ContentRootPath }
         };
+        if (!string.IsNullOrWhiteSpace(env.WebRootPath))
+        {
+            AppVariables["wwwroot"] = env.WebRootPath;
+        }
         // Get the environment
         //Parse, case insensitive, env.EnvironmentName
         ActiveEnvironment = env.EnvironmentName.ToLowerInvariant() switch

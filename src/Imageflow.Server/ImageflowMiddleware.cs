@@ -63,9 +63,16 @@ namespace Imageflow.Server
             var mappedPaths = options.MappedPaths.ToList();
             if (options.MapWebRoot)
             {
-                if (this.env?.WebRootPath == null)
-                    throw new InvalidOperationException("Cannot call MapWebRoot if env.WebRootPath is null");
-                mappedPaths.Add(new PathMapping("/", this.env.WebRootPath));
+                if (string.IsNullOrWhiteSpace(this.env?.WebRootPath))
+                {
+                    this.logger?.LogWarning(
+                        "Imageflow MapWebRoot is enabled, but IWebHostEnvironment.WebRootPath is null (no wwwroot directory was found). " +
+                        "Skipping '/' web root mapping. Create a wwwroot directory or call SetMapWebRoot(false) to silence this warning.");
+                }
+                else
+                {
+                    mappedPaths.Add(new PathMapping("/", this.env.WebRootPath));
+                }
             }
             
             //Determine the active cache backend

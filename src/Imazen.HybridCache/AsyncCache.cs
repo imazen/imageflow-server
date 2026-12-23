@@ -411,7 +411,7 @@ namespace Imazen.HybridCache
                         TimeSpan dataCreationTime, CancellationToken ct)
                     {
                         var cacheDetailResult = AsyncCacheDetailResult.Unknown;
-                        var writeLockComplete = await EvictAndWriteLocks.TryExecuteAsync(entry.StringKey,
+                        var writeLockComplete = await EvictAndWriteLocks.TryExecuteAsync(entry.RelativePath,
                             Options.WaitForIdenticalRequestsTimeoutMs, cancellationToken,
                             async () =>
                             {
