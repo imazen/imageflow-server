@@ -481,6 +481,10 @@ namespace Imageflow.Server.Tests
 
                 using var stopCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
                 await host1.StopAsync(stopCts.Token);
+
+                // Fast shutdown must not leave behind half-written temp files
+                var leftoverTmpFiles = Directory.GetFiles(diskCacheDir, "*.tmp", SearchOption.AllDirectories);
+                Assert.Empty(leftoverTmpFiles);
             }
 
             // Cycle 2: fresh host reloads WriteLog from the same diskCacheDir and serves every URL cleanly
