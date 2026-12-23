@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Imazen.Common.Concurrency;
 
 namespace Imazen.HybridCache
@@ -22,7 +23,9 @@ namespace Imazen.HybridCache
         private readonly bool moveIntoPlace;
         public CacheFileWriter(AsyncLockProvider writeLocks, Action<string,string>? moveFileOverwriteFunc, bool moveIntoPlace)
         {
-            this.moveIntoPlace = moveIntoPlace;
+            // On Unix (Linux/macOS), FileShare.None does not block concurrent readers from opening
+            // an in-progress 0-byte/partial file; always write to a temp file and atomically rename.
+            this.moveIntoPlace = moveIntoPlace || !RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
             WriteLocks = writeLocks;
             this.moveFileOverwriteFunc = moveFileOverwriteFunc;
         }

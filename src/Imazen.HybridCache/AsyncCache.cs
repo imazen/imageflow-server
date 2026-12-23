@@ -199,9 +199,15 @@ namespace Imazen.HybridCache
 
             try
             {
-                return AsyncCacheResult.FromHit(record, entry.RelativePath, PathBuilder, new FileStream(
+                var fs = new FileStream(
                     entry.PhysicalPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096,
-                    FileOptions.Asynchronous | FileOptions.SequentialScan), LatencyZone, this, this, Logger);
+                    FileOptions.Asynchronous | FileOptions.SequentialScan);
+                if (fs.Length == 0)
+                {
+                    fs.Dispose();
+                    return waitForFile ? await TryWaitForLockedFile(entry, record, cancellationToken) : null;
+                }
+                return AsyncCacheResult.FromHit(record, entry.RelativePath, PathBuilder, fs, LatencyZone, this, this, Logger);
 
             }
             catch (FileNotFoundException)
