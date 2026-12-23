@@ -543,7 +543,7 @@ namespace Imazen.HybridCache
                 false,
                 e.FreshResultGenerationTime, cancellationToken);
 
-            if (result != AsyncCacheDetailResult.WriteSucceeded)
+            if (result != AsyncCacheDetailResult.WriteSucceeded && result != AsyncCacheDetailResult.FileAlreadyExists)
             {
                 Logger?.LogError("HybridCache failed to complete async write, {Result} {Path}", result,
                     entry.RelativePath);

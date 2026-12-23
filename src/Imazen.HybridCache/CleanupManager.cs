@@ -320,6 +320,18 @@ namespace Imazen.HybridCache
             var result = new TryDeleteResult();
             var unused = await writeLocks.TryExecuteAsync(record.RelativePath, 0, CancellationToken.None, async () =>
             {
+                // Re-verify under the per-path lock that this record is still the active MetaStore entry
+                // so a stale eviction snapshot cannot delete a newly recreated file on disk.
+                var currentRecord = await Database.GetRecord(shard, record.RelativePath);
+                if (!ReferenceEquals(currentRecord, record))
+                {
+                    result.RecordDeleteResult = currentRecord == null
+                        ? DeleteRecordResult.NotFound
+                        : DeleteRecordResult.RecordStaleReQueryRetry;
+                    result.DeletionFailed = currentRecord != null;
+                    return;
+                }
+
                 var physicalPath = PathBuilder.GetPhysicalPathFromRelativePath(record.RelativePath);
                 try
                 {
