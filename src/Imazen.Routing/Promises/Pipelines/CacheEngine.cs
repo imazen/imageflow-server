@@ -103,10 +103,11 @@ public class CacheEngine: IBlobPromisePipeline
     private async ValueTask<CodeResult<IBlobWrapper>> FetchInner(IBlobCacheRequest cacheRequest, ICacheableBlobPromise promise, IBlobRequestRouter router,  CancellationToken cancellationToken = default)
     {
         // First check the upload queue.
-        if (Options.UploadQueue?.TryGet(cacheRequest.CacheKeyHashString, out var uploadTask) == true)
+        if (Options.UploadQueue?.TryGet(cacheRequest.CacheKeyHashString, out var uploadTask) == true
+            && uploadTask.TryForkReference() is { } queuedBlob)
         {
             Options.Logger.LogTrace("Located requested resource from the upload queue {CacheKeyHashString}", cacheRequest.CacheKeyHashString);
-            return CodeResult<IBlobWrapper>.Ok(uploadTask.Blob.ForkReference());
+            return CodeResult<IBlobWrapper>.Ok(queuedBlob);
         }
         // Then check the caches
         List<KeyValuePair<IBlobCache,Task<CacheFetchResult>>>? allFetchAttempts = null;
@@ -371,51 +372,48 @@ public class CacheEngine: IBlobPromisePipeline
         
         var blobTaskItem = new BlobTaskItem(cacheRequest.CacheKeyHashString,blob);
 
-        Task<PutResult[]> BulkUploader(BlobTaskItem taskItem, CancellationToken cancellationToken)
+        async Task BulkUploaderAsync(BlobTaskItem taskItem, CancellationToken cancellationToken)
         {
-            // We need to dispose of the blob wrapper after all uploads are complete.
-            using (taskItem.Blob)
-            {
-                var tasks = cachesToSaveTo.Select(PerCacheUpload)
-                    .ToArray();
-                return Task.WhenAll(tasks);
-                async Task<PutResult> PerCacheUpload(IBlobCache cache)
-                {
-                    var waitingInQueue = DateTime.UtcNow - taskItem.JobCreatedAt;
+            HandleUploadAnswers(await Task.WhenAll(cachesToSaveTo.Select(PerCacheUpload)));
 
-                    var sw = Stopwatch.StartNew();
-                    try
-                    {
-                        Log.LogTrace("[put started] CachePut {key} to {CacheName}", taskItem.UniqueKey, cache.UniqueName);
-                        var result = await cache.CachePut(eventDetails, cancellationToken);
-                        sw.Stop();
-                        var r = new PutResult(cache, eventDetails, result, null, sw.Elapsed, waitingInQueue);
-                        LogPutResult(r);
-                        return r;
-                    }
-                    catch (Exception e)
-                    {
-                        sw.Stop();
-                        var r = new PutResult(cache, eventDetails, null, e, sw.Elapsed, waitingInQueue);
-                        LogPutResult(r);
-                        return r;
-                    }
+            async Task<PutResult> PerCacheUpload(IBlobCache cache)
+            {
+                var waitingInQueue = DateTime.UtcNow - taskItem.JobCreatedAt;
+
+                var sw = Stopwatch.StartNew();
+                try
+                {
+                    Log.LogTrace("[put started] CachePut {key} to {CacheName}", taskItem.UniqueKey, cache.UniqueName);
+                    var result = await cache.CachePut(eventDetails, cancellationToken);
+                    sw.Stop();
+                    var r = new PutResult(cache, eventDetails, result, null, sw.Elapsed, waitingInQueue);
+                    LogPutResult(r);
+                    return r;
+                }
+                catch (Exception e)
+                {
+                    sw.Stop();
+                    var r = new PutResult(cache, eventDetails, null, e, sw.Elapsed, waitingInQueue);
+                    LogPutResult(r);
+                    return r;
                 }
             }
         }
 
-        async Task BulkUploaderAsync(BlobTaskItem item, CancellationToken ct) => HandleUploadAnswers(await BulkUploader(item, ct));
-        
+        async ValueTask<bool> UploadInlineAsync()
+        {
+            using (blobTaskItem)
+            {
+                await BulkUploaderAsync(blobTaskItem, default);
+                return true;
+            }
+        }
+
         if (Options.DelayRequestUntilUploadsComplete)
         {
-            var uploadTask = BulkUploader(blobTaskItem, default);
-            var finalTask = uploadTask.ContinueWith(t =>
-            {
-                HandleUploadAnswers(t.Result);
-                return true;
-            }, TaskContinuationOptions.ExecuteSynchronously);
-            return new ValueTask<bool>(finalTask);
+            return UploadInlineAsync();
         }
+        // The queue disposes accepted items after removing them from lookup.
         if (Options.UploadQueue == null) return new ValueTask<bool>(false);
         var enqueueResult = Options.UploadQueue.Queue(blobTaskItem, BulkUploaderAsync);
         if (enqueueResult == TaskEnqueueResult.QueueFull)

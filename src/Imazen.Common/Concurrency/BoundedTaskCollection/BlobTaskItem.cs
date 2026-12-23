@@ -26,6 +26,18 @@ namespace Imazen.Common.Concurrency.BoundedTaskCollection {
         private readonly IBlobWrapper data;
         
         public IBlobWrapper Blob => data;
+
+        private readonly object lifetime = new();
+        private bool disposed;
+
+        // A reader may still hold this item after the queue has removed it.
+        internal IBlobWrapper? TryForkReference()
+        {
+            lock (lifetime)
+            {
+                return disposed ? null : data.ForkReference();
+            }
+        }
         
         private readonly long estimateAllocatedBytes;
         private Task? RunningTask { get; set; }
@@ -58,7 +70,12 @@ namespace Imazen.Common.Concurrency.BoundedTaskCollection {
 
         public void Dispose()
         {
-            data?.Dispose();
+            lock (lifetime)
+            {
+                if (disposed) return;
+                disposed = true;
+            }
+            data.Dispose();
         }
         
     }

@@ -28,7 +28,7 @@ namespace Imazen.Common.Collections {
     /// Enumerates the collection from end to beginning
     /// </summary>
     /// <typeparam name="T"></typeparam>
-    public sealed class ReverseEnumerator<T> : IEnumerator<T>
+    public class ReverseEnumerator<T> : IEnumerator<T>
     {
         private readonly ReadOnlyCollection<T> collection;
         private int currentIndex;

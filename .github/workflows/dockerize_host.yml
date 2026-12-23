@@ -1,31 +1,49 @@
-# This builds a .net 8 app using src/Imageflow.Server.Host/Dockerfile
-# using nowsprinting/check-version-format-action@v3 to determine the version
-# and uploads it to docker hub
-
-# This is the docker image name
 name: Build Docker Image for Imageflow.Server.Host
+
 on:
-  push:
-    branches: [ main ]
   release:
     types: [ published ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Docker Build
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
       - name: Get version
         uses: nowsprinting/check-version-format-action@313abf385e508f201f555bef71d99afe329a80b5 # v5.0.9
         id: version
         with:
           prefix: 'v'
 
-      - name: Login
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.version.outputs.is_valid == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Build
+        if: steps.version.outputs.is_valid == 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Prepare image tag and SDK version
+        if: steps.version.outputs.is_valid == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.full_without_prefix }}
+        run: |
+          echo "IMAGE_TAG=${VERSION//+/_}" >> "$GITHUB_ENV"
+          echo "SDK_VERSION=$(jq -r .sdk.version global.json)" >> "$GITHUB_ENV"
+
+      - name: Login to GitHub Container Registry
+        if: steps.version.outputs.is_valid == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -33,10 +51,13 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
-        if: steps.version.outputs.is_valid == 'true' && github.event_name == 'release'
+        if: steps.version.outputs.is_valid == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ./src/Imageflow.Server.Host/Dockerfile
+          build-args: |
+            SDK_VERSION=${{ env.SDK_VERSION }}
+            TAGGED_VERSION=${{ steps.version.outputs.full_without_prefix }}
           push: true
-          tags: imazen/imageflow-server-host:${{ steps.get_version.outputs.version }}
+          tags: ghcr.io/imazen/imageflow-server-host:${{ env.IMAGE_TAG }}
