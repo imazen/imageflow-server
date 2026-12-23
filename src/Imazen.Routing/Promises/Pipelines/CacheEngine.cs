@@ -386,14 +386,15 @@ public class CacheEngine: IBlobPromisePipeline
                     Log.LogTrace("[put started] CachePut {key} to {CacheName}", taskItem.UniqueKey, cache.UniqueName);
                     var result = await cache.CachePut(eventDetails, cancellationToken);
                     sw.Stop();
-                    var r = new PutResult(cache, eventDetails, result, null, sw.Elapsed, waitingInQueue);
+                    var r = new PutResult(cache, eventDetails, result, null, false, sw.Elapsed, waitingInQueue);
                     LogPutResult(r);
                     return r;
                 }
                 catch (Exception e)
                 {
                     sw.Stop();
-                    var r = new PutResult(cache, eventDetails, null, e, sw.Elapsed, waitingInQueue);
+                    var wasCanceled = e is OperationCanceledException && cancellationToken.IsCancellationRequested;
+                    var r = new PutResult(cache, eventDetails, null, e, wasCanceled, sw.Elapsed, waitingInQueue);
                     LogPutResult(r);
                     return r;
                 }
@@ -439,12 +440,16 @@ public class CacheEngine: IBlobPromisePipeline
 
         return new ValueTask<bool>(enqueueResult == TaskEnqueueResult.Enqueued);
     }
-    record struct PutResult(IBlobCache Cache, CacheEventDetails EventDetails, CodeResult? Result, Exception? Exception, TimeSpan Executing, TimeSpan Waiting);
+    record struct PutResult(IBlobCache Cache, CacheEventDetails EventDetails, CodeResult? Result, Exception? Exception, bool WasCanceled, TimeSpan Executing, TimeSpan Waiting);
 
     private void LogPutResult(PutResult result)
     {
         var key = result.EventDetails.OriginalRequest.CacheKeyHashString;
-        if (result.Result == null)
+        if (result.WasCanceled)
+        {
+            Log.LogDebug("[PUT CANCELED] Canceled CachePut {key} to {CacheName} (ran for {DurationMs}ms, waited in queue for {WaitMs}ms)", key, result.Cache.UniqueName, result.Executing.TotalMilliseconds, result.Waiting.TotalMilliseconds);
+        }
+        else if (result.Result == null)
         {
             Log.LogError(result.Exception, "[PUT EXCEPTION] Error CachePut {key} to {CacheName} (ran for {DurationMs}ms, waited in queue for {WaitMs}ms)", key, result.Cache.UniqueName, result.Executing.TotalMilliseconds, result.Waiting.TotalMilliseconds); 
         }

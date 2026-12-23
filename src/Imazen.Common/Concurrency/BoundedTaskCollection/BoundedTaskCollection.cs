@@ -60,10 +60,18 @@ namespace Imazen.Common.Concurrency.BoundedTaskCollection {
                 Interlocked.Add(ref queuedBytes, -taskSize);
                 return TaskEnqueueResult.QueueFull; //Because we would use too much ram.
             }
-            if (stopped) return TaskEnqueueResult.Stopped;
+            if (stopped)
+            {
+                Interlocked.Add(ref queuedBytes, -taskSize);
+                return TaskEnqueueResult.Stopped;
+            }
             lock (syncStopping)
             {
-                if (stopped) return TaskEnqueueResult.Stopped;
+                if (stopped)
+                {
+                    Interlocked.Add(ref queuedBytes, -taskSize);
+                    return TaskEnqueueResult.Stopped;
+                }
                 // Deal with duplicates
                 if (!c.TryAdd(taskItem.UniqueKey, taskItem))
                 {
@@ -112,11 +120,24 @@ namespace Imazen.Common.Concurrency.BoundedTaskCollection {
 
         public async Task StopAsync(CancellationToken cancellationToken)
         {
-            stopped = true;
             lock (syncStopping)
             {
-                cts.Cancel();
+                stopped = true;
             }
+
+            // Allow in-flight background uploads to drain cleanly during graceful shutdown,
+            // only cancelling them if the host shutdown token itself fires.
+            using var cancelRegistration = cancellationToken.Register(static state =>
+            {
+                try
+                {
+                    ((CancellationTokenSource)state!).Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }, cts);
+
             await AwaitAllCurrentTasks();
             foreach (var item in c.Values)
             {

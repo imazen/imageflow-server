@@ -418,7 +418,9 @@ var stackTraceString = stackTrace.ToString();
     #if DEBUG
         Logger?.LogTrace("Blob {id} GetConsumablePromise. streamPromises: {sPromises}, allPromises: {aPromises}. Stack Trace: {StackTrace}", id, sPromises, aPromises, FormatStackStrace(new StackTrace(2, true)));
     #endif
-        return new ConsumableBlobPromise(this);
+        var promise = new ConsumableBlobPromise(this);
+        AddTrackingRef(promise, BlobWrapperReferenceType.StreamPromise);
+        return promise;
     }
 
     
@@ -429,7 +431,9 @@ var stackTraceString = stackTrace.ToString();
     #if DEBUG
         Logger?.LogTrace("Blob {id} GetConsumableMemoryPromise. memoryPromises: {mPromises}, allPromises: {aPromises}. Stack Trace: {StackTrace}", id, mPromises, aPromises,  FormatStackStrace(new StackTrace(2, true)));
     #endif
-        return new ConsumableMemoryBlobPromise(this);
+        var promise = new ConsumableMemoryBlobPromise(this);
+        AddTrackingRef(promise, BlobWrapperReferenceType.MemoryPromise);
+        return promise;
     }
     
     private async ValueTask<IConsumableMemoryBlob> IntoConsumableMemoryBlob(ConsumableMemoryBlobPromise consumableMemoryBlobPromise)
@@ -453,6 +457,7 @@ var stackTraceString = stackTrace.ToString();
         private bool used = false;
         public void Dispose()
         {
+            if (disposed) return;
             disposed = true;
             if (!used) core.RemoveReference(this);
         }
@@ -472,6 +477,7 @@ var stackTraceString = stackTrace.ToString();
         private bool used = false;
         public void Dispose()
         {
+            if (disposed) return;
             disposed = true;
             if (!used) core.RemoveReference(this);
         }
