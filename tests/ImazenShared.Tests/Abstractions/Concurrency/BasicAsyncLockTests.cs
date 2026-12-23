@@ -55,10 +55,11 @@ public class BasicAsyncLockTests
         using (await asyncLock.LockAsync())
         {
             // Attempt to acquire the lock with a timeout
-            var lockTask = asyncLock.LockAsyncWithTimeout(100,TestContext.Current.CancellationToken);
+            var lockTask = asyncLock.LockAsyncWithTimeout(100, TestContext.Current.CancellationToken);
 
-            // Wait for the timeout
-            await Task.Delay(200,TestContext.Current.CancellationToken);
+            // Wait deterministically for the timeout instead of racing Task.Delay under coverage overhead
+            await Assert.ThrowsAsync<TaskCanceledException>(async () =>
+                await lockTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
 
             // The lock should not be acquired due to the timeout
             Assert.Equal(TaskStatus.Faulted, lockTask.Status);
@@ -77,26 +78,27 @@ public async Task Lock_IsExclusive()
     var asyncLock = new BasicAsyncLock(logger);
     var lockAcquired = false;
 
+    Task lockTask;
     using (await asyncLock.LockAsync())
     {
         // Start a separate task that tries to acquire the lock
-        var lockTask = Task.Run(async () =>
+        lockTask = Task.Run(async () =>
         {
-            using (await asyncLock.LockAsyncWithTimeout(Timeout.Infinite,TestContext.Current.CancellationToken))
+            using (await asyncLock.LockAsyncWithTimeout(Timeout.Infinite, TestContext.Current.CancellationToken))
             {
                 lockAcquired = true;
             }
-        },TestContext.Current.CancellationToken);
+        }, TestContext.Current.CancellationToken);
 
         // Wait a short time to give the other task a chance to run
-        await Task.Delay(100,TestContext.Current.CancellationToken);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
 
         // The other task should not have acquired the lock yet
         Assert.False(lockAcquired);
     }
 
-    // After releasing the lock, the other task should eventually acquire it
-    await Task.Delay(100,TestContext.Current.CancellationToken);
+    // After releasing the lock, the other task should acquire it and complete
+    await lockTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
     Assert.True(lockAcquired);
 }
 
@@ -114,8 +116,9 @@ public async Task Lock_IsExclusive()
             // Attempt to acquire the lock with cancellation
             var lockTask = asyncLock.LockAsyncWithTimeout(Timeout.Infinite, cts.Token);
 
-            // Wait for the cancellation
-            await Task.Delay(200,TestContext.Current.CancellationToken);
+            // Wait deterministically for cancellation
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+                await lockTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
 
             // The lock should not be acquired due to cancellation
             Assert.Equal(TaskStatus.Canceled, lockTask.Status);
@@ -151,13 +154,14 @@ public async Task Lock_IsExclusive()
         using (await asyncLock.LockAsync())
         {
             var cts = new CancellationTokenSource();
-            cts.CancelAfter(100);
+            cts.CancelAfter(50);
 
-            // Attempt to acquire the lock with timeout and cancellation
-            var lockTask = asyncLock.LockAsyncWithTimeout(200, cts.Token);
+            // Attempt to acquire the lock with timeout and cancellation (cancellation fires first)
+            var lockTask = asyncLock.LockAsyncWithTimeout(2000, cts.Token);
 
-            // Wait for the cancellation and timeout
-            await Task.Delay(300,TestContext.Current.CancellationToken);
+            // Wait deterministically for cancellation
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+                await lockTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
 
             // The lock should not be acquired due to cancellation or timeout
             Assert.Equal(TaskStatus.Canceled, lockTask.Status);
