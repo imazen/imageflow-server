@@ -154,11 +154,12 @@ internal class LegacyRoutingEngine : IRoutingEngine
         var mappedPaths = options.MappedPaths.Cast<IPathMapping>().ToList();
         if (options.MapWebRoot)
         {
-            if (string.IsNullOrWhiteSpace(env?.WebRootPath))
+            if (string.IsNullOrWhiteSpace(env?.WebRootPath) || !Directory.Exists(env.WebRootPath))
             {
                 logger.LogWarning(
-                    "Imageflow MapWebRoot is enabled, but IWebHostEnvironment.WebRootPath is null (no wwwroot directory was found). " +
-                    "Skipping '/' web root mapping. Create a wwwroot directory or call SetMapWebRoot(false) to silence this warning.");
+                    "Imageflow MapWebRoot is enabled, but IWebHostEnvironment.WebRootPath ({WebRootPath}) is null or does not exist. " +
+                    "Skipping '/' web root mapping. Create a wwwroot directory or call SetMapWebRoot(false) to silence this warning.",
+                    env?.WebRootPath ?? "<null>");
             }
             else
             {

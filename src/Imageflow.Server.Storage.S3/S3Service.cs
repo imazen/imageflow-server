@@ -18,21 +18,32 @@ namespace Imageflow.Server.Storage.S3
         private readonly List<PrefixMapping> mappings = [];
         private readonly List<S3BlobCache> namedCaches = [];
 
-        private readonly IAmazonS3 s3Client;
+        private readonly IAmazonS3? s3Client;
         private readonly IReLogger logger;
 
-        public S3Service(S3ServiceOptions options, IAmazonS3 s3Client, IReLoggerFactory loggerFactory)
+        public S3Service(S3ServiceOptions options, IAmazonS3? s3Client, IReLoggerFactory loggerFactory)
         {
             this.logger = loggerFactory.CreateReLogger("s3");
             this.s3Client = s3Client;
             UniqueName = options.UniqueName;
             foreach (var m in options.Mappings)
             {
+                if (m.S3Client == null && s3Client == null)
+                {
+                    throw new InvalidOperationException(
+                        $"S3 prefix mapping '{m.Prefix}' (bucket '{m.Bucket}') does not specify an explicit IAmazonS3 client, and no default IAmazonS3 service is registered in DI.");
+                }
                 mappings.Add(m);
             }
             foreach (var m in options.NamedCaches)
             {
-                namedCaches.Add(new S3BlobCache(m, s3Client, loggerFactory));
+                var cacheClient = m.DefaultS3Client ?? s3Client;
+                if (cacheClient == null)
+                {
+                    throw new InvalidOperationException(
+                        $"S3 named cache '{m.CacheName}' does not specify an explicit IAmazonS3 client, and no default IAmazonS3 service is registered in DI.");
+                }
+                namedCaches.Add(new S3BlobCache(m, cacheClient, loggerFactory));
             }
             //TODO: verify this sorts longest first
             mappings.Sort((a,b) => b.Prefix.Length.CompareTo(a.Prefix.Length));
@@ -90,7 +101,8 @@ namespace Imageflow.Server.Storage.S3
 
             try
             {
-                var client = mapping.S3Client ?? this.s3Client;
+                var client = mapping.S3Client ?? this.s3Client
+                    ?? throw new InvalidOperationException($"No IAmazonS3 client configured for S3 prefix '{mapping.Prefix}'.");
                 var req = new Amazon.S3.Model.GetObjectRequest() { BucketName = mapping.Bucket, Key = key };
 
                 var latencyZone = new LatencyTrackingZone($"s3::bucket/{mapping.Bucket}", 100);

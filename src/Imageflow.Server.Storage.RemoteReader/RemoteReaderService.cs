@@ -48,6 +48,14 @@ namespace Imageflow.Server.Storage.RemoteReader
 
             prefixes.AddRange(this.options.Prefixes);
             prefixes.Sort((a, b) => b.Length.CompareTo(a.Length));
+
+            var hasAnyKey = !string.IsNullOrEmpty(this.options.SigningKey) ||
+                            (this.options.SigningKeys != null && this.options.SigningKeys.Any(k => !string.IsNullOrEmpty(k)));
+            if (!hasAnyKey)
+            {
+                this.logger.LogError(
+                    "RemoteReaderService is configured without a SigningKey or SigningKeys. All remote requests will be rejected until a signing key is configured.");
+            }
         }
         
         private record struct ParsedUrl
@@ -112,14 +120,16 @@ namespace Imageflow.Server.Storage.RemoteReader
                 logger?.LogWarning("Invalid remote path: {VirtualPath}", virtualPath);
                 throw new BlobMissingException($"Invalid remote path: {virtualPath}");
             }
-            var sig = Signatures.SignString(parsedUrl.UrlBase64, options.SigningKey, 8);
-            if (parsedUrl.Signature != sig)
+            var signatureValid = !string.IsNullOrEmpty(options.SigningKey) &&
+                                 parsedUrl.Signature == Signatures.SignString(parsedUrl.UrlBase64, options.SigningKey, 8);
+            if (!signatureValid)
             {
                 //Try the fallback keys
                 if (options.SigningKeys == null ||
-                    !options.SigningKeys.Select(key => Signatures.SignString(parsedUrl.UrlBase64, key, 8)).Contains(parsedUrl.Signature))
+                    !options.SigningKeys.Where(key => !string.IsNullOrEmpty(key))
+                        .Select(key => Signatures.SignString(parsedUrl.UrlBase64, key, 8))
+                        .Contains(parsedUrl.Signature))
                 {
-
                     logger?.LogWarning("Missing or Invalid signature on remote path: {VirtualPath}", virtualPath);
                     throw new BlobMissingException($"Missing or Invalid signature on remote path: {virtualPath}");
                 }

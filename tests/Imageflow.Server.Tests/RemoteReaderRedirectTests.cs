@@ -13,6 +13,7 @@ using Imazen.Abstractions.Blobs.LegacyProviders;
 using Imazen.Abstractions.Logging;
 using Imazen.Abstractions.Resulting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Xunit;
 using BlobMissingException = Imazen.Abstractions.Blobs.LegacyProviders.BlobMissingException;
 
@@ -367,6 +368,62 @@ namespace Imageflow.Server.Tests
                 isRedirect: false,
                 redirectDepth: 0);
             Assert.False(policy.Evaluate(ctx, out _));
+        }
+
+        [Fact]
+        public async Task MissingSigningKey_DoesNotCrashStartupAndRejectsWithBlobMissing()
+        {
+            var errors = new List<string>();
+            var services = new ServiceCollection();
+            services.AddLogging(lb => lb.AddProvider(new ErrorCaptureProvider(errors)));
+            services.AddImageflowReLogStoreAndReLoggerFactoryIfMissing();
+            services.AddImageflowRemoteReaderService(new RemoteReaderServiceOptions { SigningKey = "" }.AddPrefix("/remote/"));
+
+            using var sp = services.BuildServiceProvider();
+            var svc = (RemoteReaderService)sp.GetRequiredService<IBlobWrapperProvider>();
+
+            Assert.Contains(errors, e => e.Contains("SigningKey", StringComparison.OrdinalIgnoreCase));
+            await Assert.ThrowsAsync<BlobMissingException>(() =>
+                svc.Fetch("/remote/invalid/token?hmac=deadbeef"));
+        }
+
+        [Fact]
+        public async Task NullPrimarySigningKey_WithFallbackSigningKeys_AcceptsValidSignedUrl()
+        {
+            using var server = new LocalRawHttpServer(_ => (200, null, "ok-fallback"));
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddImageflowReLogStoreAndReLoggerFactoryIfMissing();
+            services.AddImageflowRemoteReaderService(new RemoteReaderServiceOptions
+            {
+                SigningKey = "",
+                SigningKeys = new[] { "", SigningKey },
+                RedirectPolicy = new RemoteRedirectPolicy { BlockPrivateNetworks = false }
+            }.AddPrefix("/remote/"));
+
+            using var sp = services.BuildServiceProvider();
+            var svc = (RemoteReaderService)sp.GetRequiredService<IBlobWrapperProvider>();
+            var res = await svc.Fetch(SignedPath($"{server.BaseUrl()}/img.jpg"));
+            Assert.Equal("ok-fallback", await ReadWrapperAsync(res));
+        }
+
+        private sealed class ErrorCaptureProvider : Microsoft.Extensions.Logging.ILoggerProvider
+        {
+            private readonly List<string> _errors;
+            public ErrorCaptureProvider(List<string> errors) => _errors = errors;
+            public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => new ErrorLogger(_errors);
+            public void Dispose() { }
+            private sealed class ErrorLogger : Microsoft.Extensions.Logging.ILogger
+            {
+                private readonly List<string> _errors;
+                public ErrorLogger(List<string> errors) => _errors = errors;
+                public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+                public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => logLevel >= Microsoft.Extensions.Logging.LogLevel.Error;
+                public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+                {
+                    if (logLevel >= Microsoft.Extensions.Logging.LogLevel.Error) _errors.Add(formatter(state, exception));
+                }
+            }
         }
     }
 }
