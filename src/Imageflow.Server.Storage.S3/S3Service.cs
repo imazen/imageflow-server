@@ -19,6 +19,11 @@ namespace Imageflow.Server.Storage.S3
             this.s3client = s3client;
             foreach (var m in options.Mappings)
             {
+                if (m.S3Client == null && s3client == null)
+                {
+                    throw new InvalidOperationException(
+                        $"S3 prefix mapping '{m.Prefix}' (bucket '{m.Bucket}') does not specify an explicit IAmazonS3 client, and no default IAmazonS3 service is registered in DI.");
+                }
                 mappings.Add(m);
             }
 

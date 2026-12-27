@@ -19,6 +19,7 @@
         <PublishRepositoryUrl>true</PublishRepositoryUrl>
         <IncludeSymbols>true</IncludeSymbols>
         <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
   
         <Version Condition="'$(Version)' == ''">$(TAGGED_VERSION)</Version>
         <VersionPrefix>0.1.0</VersionPrefix>
@@ -49,7 +50,7 @@
 
     <PropertyGroup>
         <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-        <NoWarn>NU1603</NoWarn>
+        <NoWarn>$(NoWarn);NU1603;CS1591</NoWarn>
         <DisableImplicitNuGetFallbackFolder>true</DisableImplicitNuGetFallbackFolder>
     </PropertyGroup>
 

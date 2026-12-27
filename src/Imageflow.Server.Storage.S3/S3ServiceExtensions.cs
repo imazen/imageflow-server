@@ -15,7 +15,7 @@ namespace Imageflow.Server.Storage.S3
             services.AddSingleton<IBlobProvider>((container) =>
             {
                 var logger = container.GetRequiredService<ILogger<S3Service>>();
-                var s3 = container.GetRequiredService<IAmazonS3>();
+                var s3 = container.GetService<IAmazonS3>();
                 return new S3Service(options, s3, logger);
             });
 
