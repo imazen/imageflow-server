@@ -54,7 +54,6 @@ namespace Imazen.Common.Helpers
                 
                 if (newQuery.Length > 0) newPathAndQuery += "?" + newQuery.TrimStart('&');
             }
-            Console.WriteLine($"Normalized url from {pathAndQuery} to {newPathAndQuery}");
             return newPathAndQuery;
         }
 
